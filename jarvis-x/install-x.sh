@@ -59,6 +59,23 @@ else
     rm -rf "$TMP"
 fi
 
+echo "[3b/5] natural voice (piper neural TTS, ~90 MB)"
+pip3 install --break-system-packages -q piper-tts 2>/dev/null || pip3 install -q piper-tts 2>/dev/null \
+    || echo "      piper install failed — will fall back to espeak-ng"
+PV="$APP_DIR/piper-voice"
+mkdir -p "$PV"
+if ! ls "$PV"/*.onnx >/dev/null 2>&1; then
+    if curl -fsSL "https://huggingface.co/rhasspy/piper-voices/resolve/main/el/el_GR/rapunzelina/medium/el_GR-rapunzelina-medium.onnx?download=true" -o "$PV/el_GR-rapunzelina-medium.onnx" \
+       && curl -fsSL "https://huggingface.co/rhasspy/piper-voices/resolve/main/el/el_GR/rapunzelina/medium/el_GR-rapunzelina-medium.onnx.json?download=true" -o "$PV/el_GR-rapunzelina-medium.onnx.json"; then
+        echo "      Greek neural voice downloaded"
+    else
+        rm -f "$PV"/el_GR-rapunzelina-medium.onnx*
+        echo "      piper voice download failed — will fall back to espeak-ng"
+    fi
+else
+    echo "      piper voice already present"
+fi
+
 echo "[4/5] app files"
 cp "$SRC/x.py" "$APP_DIR/x.py"
 [ -f "$SRC/gui.py" ] && cp "$SRC/gui.py" "$APP_DIR/gui.py"

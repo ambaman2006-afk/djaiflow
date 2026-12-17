@@ -51,6 +51,9 @@ still lands in the session log. Say `τέλος` to quit.
 
 - **VAD listening** — it records while you speak and stops 1.2s after you go
   quiet, with a live level meter. No fixed recording windows.
+- **Natural voice** — Piper neural TTS (offline, human-like Greek voice from
+  the `rapunzelina` model), with espeak-ng as automatic fallback. Set
+  `"tts_engine": "espeak"` in `~/.config/jarvis-x/config.json` to force the old voice.
 - **Instant answers** — time, date, IP, RAM, battery, uptime bypass the model
   completely and answer in under a second.
 - **Smart routing** — `pick_model()` sends quick chat to the turbo model and
@@ -65,3 +68,17 @@ still lands in the session log. Say `τέλος` to quit.
 ```bash
 bash install-x.sh whisper   # installs faster-whisper and switches config
 ```
+
+## Self-improvement
+
+Jarvis-X can update and repair itself — ask it in chat or voice
+("update yourself", "run your tests", "what errors do you have?") or use the
+`self_improve` tool directly. Actions:
+
+- `update` — git pull from GitHub, hot-install the new files, compile-check
+  everything and auto-rollback if the new code is broken
+- `test` — run the offline test suite and report results
+- `diagnose` — summarize recent errors from `~/.local/share/jarvis-x/session.log`
+
+If a model is missing (404), routing auto-falls back to a model that exists
+instead of failing.

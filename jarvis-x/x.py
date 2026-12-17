@@ -50,6 +50,7 @@ DEFAULT_CONFIG = {
     "shell_timeout": 300,
     "request_timeout": 3600,
     "voice_lang": "el",
+    "tts_engine": "auto",
     "authorized_at": None,
 }
 
@@ -172,6 +173,18 @@ def with_available(cfg):
     except Exception:  # noqa: BLE001
         cfg["_avail"] = None
     return cfg
+
+
+def _fallback_model(cfg, missing):
+    """Best model that actually exists, when the chosen one 404s."""
+    avail = cfg.get("_avail") or []
+    for name in (cfg.get("chat_model"), cfg.get("coder_model"), cfg.get("turbo_model")):
+        if name and name != missing and name in avail:
+            return name
+    for name in avail:
+        if name != missing:
+            return name
+    return None
 
 
 def pick_model(cfg, query):
@@ -582,7 +595,16 @@ def agent_loop(cfg, query, tools, auto_yes, model=None):
             spinner.stop()
             body = exc.read().decode("utf-8", errors="replace")[:500]
             if exc.code == 404:
-                return f"{RED}Model '{model}' not found. Fix: ollama pull {model}{RESET}"
+                fallback = _fallback_model(cfg, model)
+                if fallback and fallback != model:
+                    log_session(f"MODEL_FALLBACK {model} -> {fallback}")
+                    print(f"{YELLOW}[model '{model}' missing — switching to '{fallback}']{RESET}")
+                    model = fallback
+                    continue
+                avail = cfg.get("_avail") or []
+                listing = ", ".join(avail) if avail else "(ollama has no models)"
+                return (f"{RED}Model '{model}' not found.{RESET}\n"
+                        f"Available: {listing}\nFix: ollama pull {model}")
             if "memory" in body.lower():
                 return (f"{RED}Model '{model}' does not fit in RAM.{RESET}\n"
                         f"Switch: jarvis-x model fast   (or pull a smaller model)")
@@ -628,9 +650,53 @@ def greeting(lang):
     return f"{part}, sir. Jarvis X is ready. I am listening."
 
 
+TTS_ENGINE = "auto"
+
+
+def _piper_model():
+    directory = APP_HOME / "piper-voice"
+    if directory.is_dir():
+        found = sorted(directory.glob("*.onnx"))
+        if found:
+            return found[0]
+    return None
+
+
+def _speak_piper(text):
+    model = _piper_model()
+    if model is None:
+        return False
+    piper = shutil.which("piper")
+    if piper is None:
+        local = Path.home() / ".local/bin/piper"
+        if local.is_file():
+            piper = str(local)
+        else:
+            return False
+    player = shutil.which("aplay") or shutil.which("paplay")
+    if player is None:
+        return False
+    wav = APP_HOME / "tts-tmp.wav"
+    try:
+        proc = subprocess.run(
+            [piper, "--model", str(model), "--output_file", str(wav)],
+            input=text.encode("utf-8"), capture_output=True, timeout=180)
+        if proc.returncode != 0 or not wav.is_file():
+            return False
+        subprocess.run([player, "-q", str(wav)], timeout=180,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def speak(text, lang):
     text = " ".join(str(text).split())[:600]
-    if text and shutil.which("espeak-ng"):
+    if not text:
+        return
+    if TTS_ENGINE in ("auto", "piper") and lang == "el" and _speak_piper(text):
+        return
+    if shutil.which("espeak-ng"):
         subprocess.run(["espeak-ng", f"-v{lang}", "-s", "135", text],
                        timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -817,7 +883,11 @@ def cmd_voice(cfg, args, tools):
         if not VOICE_MODEL_DIR.is_dir():
             print(f"{RED}Voice model missing — run: bash install-x.sh{RESET}")
             return 1
-        from vosk import Model, SetLogLevel
+        try:
+            from vosk import Model, SetLogLevel
+        except ImportError:
+            print(f"{RED}Το πακέτο vosk λείπει. Εγκατάσταση: bash install-x.sh{RESET}")
+            return 1
         SetLogLevel(-1)
         vmodel = Model(str(VOICE_MODEL_DIR))
     lang = cfg.get("voice_lang", "el")
@@ -1062,6 +1132,10 @@ def main(argv=None):
         parser.print_help()
         return 0
     cfg = load_config()
+    global TTS_ENGINE
+    TTS_ENGINE = cfg.get("tts_engine", "auto")
+    if args.command in ("ask", "chat", "voice"):
+        with_available(cfg)
     if args.command == "doctor":
         return cmd_doctor(cfg, args)
     if args.command == "tools":

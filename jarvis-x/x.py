@@ -686,6 +686,47 @@ def cmd_chat(cfg, args, tools):
         print(f"{CYAN}JARVIS-X:{RESET} {reply}\n")
 
 
+def cmd_skill_install(cfg, args):
+    url = args.git_url
+    if not re.fullmatch(r"https://[a-zA-Z0-9./_.-]+", url):
+        print(f"{RED}ERROR: invalid GitHub URL{RESET}")
+        return 1
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.run(["git", "clone", "--depth", "1", url, tmp],
+                              capture_output=True, text=True, timeout=300)
+        if proc.returncode != 0:
+            print(f"{RED}clone failed:{RESET} {(proc.stderr or proc.stdout)[:300]}")
+            return 1
+        candidates = [p for p in sorted(Path(tmp).rglob("*.py"))
+                      if p.name != "__init__.py" and "TOOL" in p.read_text(encoding="utf-8", errors="replace")[:2000]
+                      and "def run(" in p.read_text(encoding="utf-8", errors="replace")]
+        if not candidates:
+            print("No Jarvis-X skills (files with TOOL + run()) found in that repo.")
+            return 1
+        print(f"Found {len(candidates)} skill file(s):")
+        for p in candidates:
+            print(f"  - {p.name}")
+        print(f"{YELLOW}WARNING: skills are Python code from the internet — review them"
+              f" before use. They will be copied into {PLUGIN_DIR}{RESET}")
+        if input("Install? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 0
+        PLUGIN_DIR.mkdir(parents=True, exist_ok=True)
+        copied = 0
+        for p in candidates:
+            dest = PLUGIN_DIR / p.name
+            if dest.exists():
+                print(f"  {YELLOW}skip (exists): {p.name}{RESET}")
+                continue
+            shutil.copy(p, dest)
+            copied += 1
+        tools, errors = load_plugins()
+        print(f"Installed {copied} skill(s). Tools now: {len(tools)}"
+              + (f" — {len(errors)} broken (run: jarvis-x tools)" if errors else ""))
+    log_session(f"SKILL_INSTALL {url} ({copied} files)")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="jarvis-x", description="Jarvis-X — voice hacking & coding agent")
     parser.add_argument("--version", action="version", version="jarvis-x 1.0.0")
@@ -704,6 +745,9 @@ def main(argv=None):
     sub.add_parser("tools", help="list tools/skills")
     sub.add_parser("doctor", help="health check")
 
+    p_skill = sub.add_parser("skill-install", help="import skills from a GitHub repo")
+    p_skill.add_argument("git_url", help="https GitHub URL containing skill .py files")
+
     p_voice = sub.add_parser("voice", help="talk to Jarvis-X")
     p_voice.add_argument("--assume-authorized", action="store_true")
 
@@ -721,6 +765,8 @@ def main(argv=None):
         for err in errors:
             print(f"  {RED}{err}{RESET}")
         return 0
+    if args.command == "skill-install":
+        return cmd_skill_install(cfg, args)
     tools, errors = load_plugins()
     if args.command == "ask":
         if not auth_gate(cfg, args.assume_authorized):

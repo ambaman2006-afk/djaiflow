@@ -11,7 +11,7 @@ OVERLAY = JZ / "overlay" / "usr"
 EXPECTED_MODELS = {
     "orcarouter/Qwen3.8-27B-Uncensored:latest",
     "qwen3-coder:latest",
-    "qwen3:1.7b",
+    "llama3.2:3b",
     "nomic-embed-text",
 }
 

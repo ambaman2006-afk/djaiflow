@@ -11,7 +11,7 @@
     rl_requests: 0
     rl_input: 0
     rl_output: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
   utility:
     provider: ollama
     name: "llama3.2:3b"
@@ -21,14 +21,14 @@
     rl_requests: 0
     rl_input: 0
     rl_output: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
   embedding:
     provider: ollama
     name: "nomic-embed-text"
     api_base: http://host.docker.internal:11434
     rl_requests: 0
     rl_input: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
 
 - name: Jarvis Coder
   chat:
@@ -41,7 +41,7 @@
     rl_requests: 0
     rl_input: 0
     rl_output: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
   utility:
     provider: ollama
     name: "llama3.2:3b"
@@ -51,14 +51,14 @@
     rl_requests: 0
     rl_input: 0
     rl_output: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
   embedding:
     provider: ollama
     name: "nomic-embed-text"
     api_base: http://host.docker.internal:11434
     rl_requests: 0
     rl_input: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
 
 - name: Jarvis Fast
   chat:
@@ -71,7 +71,7 @@
     rl_requests: 0
     rl_input: 0
     rl_output: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
   utility:
     provider: ollama
     name: "llama3.2:3b"
@@ -81,11 +81,11 @@
     rl_requests: 0
     rl_input: 0
     rl_output: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}
   embedding:
     provider: ollama
     name: "nomic-embed-text"
     api_base: http://host.docker.internal:11434
     rl_requests: 0
     rl_input: 0
-    kwargs: {}
+    kwargs: {num_ctx: 32768}

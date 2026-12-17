@@ -107,6 +107,7 @@ else
   $SUDO docker run -d --name jarvis-zero --restart unless-stopped \
     --add-host=host.docker.internal:host-gateway \
     -p 127.0.0.1:5080:80 \
+    -p 127.0.0.1:8080:8080 \
     -v a0_usr:/a0/usr \
     agent0ai/agent-zero:latest >/dev/null 2>&1 || { fail "Apotyxia ekkinisis container - tsekare: sudo docker logs jarvis-zero"; FAILURES=$((FAILURES+1)); }
 fi
@@ -130,6 +131,8 @@ if [ -d "$OVERLAY" ] && $SUDO docker ps --format '{{.Names}}' 2>/dev/null | grep
   $SUDO docker exec jarvis-zero test -f /a0/usr/plugins/_model_config/presets.yaml >/dev/null 2>&1 && ok "Model presets topothetithikan (Default=27B, Jarvis Coder, Jarvis Fast)" || { warn "Presets den epivevaothikan"; FAILURES=$((FAILURES+1)); }
   $SUDO docker exec jarvis-zero test -f /a0/usr/plugins/jarvis_hax/plugin.yaml >/dev/null 2>&1 && ok "Jarvis Hax toolkit egatastithike (tor, passive recon, cheatsheet)" || { warn "jarvis_hax den epivevaothike"; FAILURES=$((FAILURES+1)); }
   $SUDO docker exec jarvis-zero test -f /a0/usr/plugins/_whisper_stt/config.json >/dev/null 2>&1 && ok "Foni (Whisper STT) rythmistike sta ellinika" || warn "Whisper config den epivevaothike"
+  SKILL_COUNT=$($SUDO docker exec jarvis-zero sh -c 'ls /a0/usr/skills 2>/dev/null | wc -l' 2>/dev/null || echo 0)
+  [ "$SKILL_COUNT" -ge 12 ] 2>/dev/null && ok "Skills etoima ($SKILL_COUNT): geo-sleuth, eraser, replica x11" || { warn "Skills den epivevaothikan"; FAILURES=$((FAILURES+1)); }
 fi
 
 # ---------- report ----------

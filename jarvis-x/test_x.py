@@ -61,10 +61,29 @@ def main():
 
     print("[4] plugins load")
     tools, errors = x.load_plugins()
-    check("5 built-ins present", set(x.BUILTINS) <= set(tools))
+    check("6 built-ins present (incl. agent_team)", set(x.BUILTINS) <= set(tools))
+    check("skills loaded (kali_commands, tool_catalog)",
+          {"kali_commands", "tool_catalog"} <= set(tools))
     check("no errors", not errors, "; ".join(errors))
 
+    print("[4b] knowledge base skills work")
+    out = tools["kali_commands"]["run"]({"keyword": "smb"}, cfg, True)
+    check("kali_commands finds smb entries", "smb" in out.lower() and "matching" in out.lower())
+    out = tools["tool_catalog"]["run"]({"action": "search", "query": "web"}, cfg, True)
+    check("tool_catalog searches", "nikto" in out or "sqlmap" in out)
+    out = tools["tool_catalog"]["run"]({"action": "install", "package": "bad name; rm"}, cfg, True)
+    check("tool_catalog blocks injection", out.startswith("ERROR"))
+
+    print("[4c] agent team (in-process vs mock ollama)")
+    team_cfg = dict(cfg, ollama_url=f"http://127.0.0.1:{PORT}",
+                    heavy_model="mock-model:latest", fast_model="mock-model:latest",
+                    max_turns=6, shell_timeout=30, request_timeout=60)
+    out = x.run_team(team_cfg, {"objective": "test mission"}, tools, True)
+    check("team runs roles", "### recon specialist" in out and "### reporter specialist" in out)
+    check("team collects tool results", "hello-from-jarvis" in out)
+
     print("[5] agent loop vs mock ollama (query -> tool -> answer)")
+    mock.state["calls"] = 0
     with tempfile.TemporaryDirectory() as tmp:
         cfgdir = Path(tmp) / "config"
         cfgdir.mkdir()

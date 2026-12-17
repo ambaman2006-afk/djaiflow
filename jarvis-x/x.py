@@ -59,7 +59,9 @@ SYSTEM_PREAMBLE = (
     "Reply with EXACTLY one JSON object and nothing else:\n"
     '  {"tool": "<tool-name>", "args": { ... }}   to use a tool\n'
     '  {"answer": "<reply>"}                      to reply directly\n'
-    "After each TOOL_RESULT continue with the next tool call or the final answer."
+    "After each TOOL_RESULT continue with the next tool call or the final answer. "
+    "For big missions (full audits, end-to-end tasks) deploy the agent_team tool "
+    "instead of doing everything alone."
 )
 
 HEAVY_HINTS = re.compile(
@@ -67,6 +69,40 @@ HEAVY_HINTS = re.compile(
     r"|hydra|sqlmap|payload|shell|report|patch|decompile|reverse|malware|forensic",
     re.I,
 )
+
+TEAM_ROLES = {
+    "recon": (
+        "You are the RECON specialist of the team. Map the target fully: host "
+        "discovery, port/service scanning, technology identification, shares, "
+        "DNS, OSINT where relevant. Use kali_commands/tool_catalog when unsure "
+        "of syntax. End with a compact findings list."
+    ),
+    "web": (
+        "You are the WEB APPLICATION specialist. Given recon findings, probe "
+        "web services: technologies, directories, known CVEs via searchsploit, "
+        "injection points (sqlmap in safe/batch mode), CMS-specific checks. "
+        "Authorized targets only. End with a findings list."
+    ),
+    "creds": (
+        "You are the CREDENTIALS specialist. Only test logins/hashes on targets "
+        "the user is authorized for. Identify hash types, choose the right "
+        "cracking mode, use wordlists from /usr/share/wordlists. If cracking "
+        "is impractical, say so and suggest the next best step. End with findings."
+    ),
+    "coder": (
+        "You are the CODER specialist. Write any custom scripts/tools the team "
+        "needs (python/bash), save them with write_file under ~/jarvis-x/, test "
+        "them with shell, and fix errors until they run. End with what you built "
+        "and how to run it."
+    ),
+    "reporter": (
+        "You are the REPORTER. You receive the whole team's findings. Organize "
+        "them into a clean penetration-test style report (executive summary, "
+        "findings with severity, evidence/commands, next steps) and SAVE it with "
+        "write_file to ~/jarvis-x/report-<date>.md. Return the file path and a "
+        "3-line summary."
+    ),
+}
 
 
 # ---------------------------------------------------------------- config/log
@@ -334,7 +370,74 @@ BUILTINS = {
         "example": {"tool": "download_tool", "args": {"git_url": "https://github.com/kaolin-ai/tool"}},
         "run": tool_download_tool,
     },
+    "agent_team": {
+        "description": (
+            "Deploy the specialist agent team (recon/web/creds/coder/reporter) "
+            "on one objective. Use for complex multi-step missions: roles run in "
+            "sequence, share findings, and a reporter saves a report file."
+        ),
+        "args": {"objective": "the mission", "roles": "optional list like ['recon','web','reporter']"},
+        "example": {"tool": "agent_team", "args": {"objective": "full audit of 127.0.0.1",
+                                                   "roles": ["recon", "web", "reporter"]}},
+        "run": None,
+    },
 }
+
+
+def run_team(cfg, args, tools, auto_yes):
+    objective = str(args.get("objective", "")).strip()
+    if not objective:
+        return "ERROR: 'objective' is required."
+    roles = [r for r in (args.get("roles") or ["recon", "web", "reporter"]) if r in TEAM_ROLES]
+    if not roles:
+        roles = ["recon", "reporter"]
+    if "reporter" not in roles:
+        roles.append("reporter")
+    model = cfg.get("heavy_model") or cfg.get("fast_model")
+    findings = []
+    log_session(f"TEAM objective={objective!r} roles={roles}")
+    for i, role in enumerate(roles, 1):
+        print(f"{GRAY}[team {i}/{len(roles)}] {role} specialist working...{RESET}")
+        messages = [
+            {"role": "system", "content": SYSTEM_PREAMBLE + "\n\nTools:\n" + tools_block(tools)
+             + "\n\nYOUR ROLE: " + TEAM_ROLES[role]},
+            {"role": "user", "content": f"TEAM OBJECTIVE: {objective}"
+             + ("\n\nFindings from previous team members:\n" + "\n\n".join(findings) if findings else "")},
+        ]
+        role_out = []
+        for _ in range(6):
+            spinner = Spinner(f"Jarvis-X team [{role}]")
+            spinner.start()
+            try:
+                reply = ollama_chat(cfg, messages, model)
+            except Exception as exc:  # noqa: BLE001
+                spinner.stop()
+                role_out.append(f"({role} stopped: {exc})")
+                break
+            spinner.stop()
+            data = extract_json(reply)
+            if data is None or "tool" not in data:
+                role_out.append(str(data.get("answer") if isinstance(data, dict) else reply)[:3000])
+                break
+            tname = str(data.get("tool", ""))
+            targs = data.get("args") or {}
+            if tname == "agent_team":
+                role_out.append("(nested teams are not allowed)")
+                break
+            if tname not in tools:
+                feedback = f"TOOL_ERROR: unknown tool '{tname}'. Available: {', '.join(tools)}"
+            else:
+                print(f"{GRAY}[{role} | {tname}] {json.dumps(targs)[:160]}{RESET}")
+                try:
+                    result = _clip(str(tools[tname]["run"](targs, cfg, auto_yes)))
+                except Exception as exc:  # noqa: BLE001
+                    result = f"ERROR in {tname}: {exc}"
+                feedback = f"TOOL_RESULT for {tname}:\n{result}"
+            messages.append({"role": "assistant", "content": reply})
+            messages.append({"role": "user", "content": feedback})
+        findings.append(f"### {role} specialist\n" + ("\n".join(role_out) or "(no output)"))
+    log_session("TEAM done")
+    return "TEAM REPORT:\n\n" + "\n\n".join(findings)
 
 
 # ---------------------------------------------------------------- plugins
@@ -427,7 +530,10 @@ def agent_loop(cfg, query, tools, auto_yes, model=None):
 
         tool_name = str(data.get("tool", ""))
         tool_args = data.get("args") or {}
-        if tool_name not in tools:
+        if tool_name == "agent_team":
+            print(f"{GRAY}[agent team deployed]{RESET}")
+            feedback = run_team(cfg, tool_args, tools, auto_yes)
+        elif tool_name not in tools:
             feedback = f"TOOL_ERROR: unknown tool '{tool_name}'. Available: {', '.join(tools)}"
         else:
             print(f"{GRAY}[jarvis-x | {tool_name}] {json.dumps(tool_args)[:200]}{RESET}")

@@ -282,8 +282,11 @@ class App:
                     self.mic_broken = False
                     self._set_status(payload, GREEN)
                     self.mic_btn.config(state="normal")
+                    hello = x.greeting(self.cfg.get("voice_lang", "el"))
                     self._chat_line("sys", GRAY, "Jarvis-X Studio έτοιμο. Πάτα 🎙 και μίλα — "
                                                  "ή γράψε παρακάτω. (μόνο εξουσιοδοτημένοι στόχοι!)")
+                    self._chat_line("jarvis", PINK, hello)
+                    self._speak(hello)
                 elif kind == "setup":
                     self.mic_broken = True
                     self._set_status("setup needed", "#ffd166")

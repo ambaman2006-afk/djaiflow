@@ -619,6 +619,15 @@ def agent_loop(cfg, query, tools, auto_yes, model=None):
 
 # ---------------------------------------------------------------- voice
 
+def greeting(lang):
+    hour = datetime.now().hour
+    if lang == "el":
+        part = "Καλημέρα" if 5 <= hour < 12 else "Καλησπέρα" if hour < 18 else "Καληνύχτα"
+        return f"{part}, κύριε. Ο Τζαρβις Χ είναι έτοιμος. Σας ακούω."
+    part = "Good morning" if 5 <= hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
+    return f"{part}, sir. Jarvis X is ready. I am listening."
+
+
 def speak(text, lang):
     text = " ".join(str(text).split())[:600]
     if text and shutil.which("espeak-ng"):
@@ -828,7 +837,9 @@ def cmd_voice(cfg, args, tools):
     print(f"Ό,τι λες γράφεται στο {transcript} — τίποτα δεν χάνεται.")
     print("Απλές ερωτήσεις απαντιούνται ΑΜΕΣΩΣ· οι βαριές μπαίνουν σε ουρά και")
     print(f"απαντιούνται μόλις ετοιμαστούν, εσύ συνεχίζεις να μιλάς κανονικά.{RESET}\n")
-    speak("Τζαρβις Χ ονλάιν. Σας ακούω." if lang == "el" else "Jarvis X online. I am listening.", lang)
+    hello = greeting(lang)
+    print(f"{CYAN}JARVIS-X:{RESET} {hello}\n")
+    speak(hello, lang)
 
     qlock = threading.Condition()
     qitems = []
@@ -952,6 +963,8 @@ def cmd_chat(cfg, args, tools):
     if not auth_gate(cfg, args.assume_authorized):
         return 1
     print(f"{BOLD}Jarvis-X chat{RESET} {GRAY}(fast/heavy routing: {cfg['routing']}){RESET}")
+    hello = greeting(cfg.get("voice_lang", "el"))
+    print(f"{CYAN}JARVIS-X:{RESET} {hello}\n")
     print(f"{GRAY}/tools /model fast|heavy|<name> /exit{RESET}\n")
     while True:
         try:

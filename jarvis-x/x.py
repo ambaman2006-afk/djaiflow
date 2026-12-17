@@ -561,28 +561,74 @@ def speak(text, lang):
                        timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def transcribe(model, seconds=8):
+def mic_visible():
+    return bool(subprocess.run("arecord -l 2>/dev/null", shell=True,
+                               capture_output=True, text=True).stdout.strip())
+
+
+def mic_level():
+    """Record 1s and return RMS level (0 = silence, -1 = mic broken)."""
+    import struct
+    try:
+        proc = subprocess.run(
+            ["arecord", "-q", "-d", "1", "-r", "16000", "-c", "1",
+             "-f", "S16_LE", "-t", "raw"],
+            capture_output=True, timeout=15)
+        data = proc.stdout
+        if len(data) < 3200:
+            return -1
+        n = len(data) // 2
+        samples = struct.unpack(f"<{n}h", data[:n * 2])
+        return (sum(s * s for s in samples) / n) ** 0.5
+    except Exception:  # noqa: BLE001
+        return -1
+
+
+def listen_utterance(vmodel, silence_timeout=20):
+    """Live continuous listening: streams the mic through Vosk, shows what it
+    hears in real time, and returns the utterance once the user stops talking
+    (1.2s of silence). Returns '' if nobody spoke within silence_timeout."""
     from vosk import KaldiRecognizer
-    rec = KaldiRecognizer(model, 16000)
+
+    rec = KaldiRecognizer(vmodel, 16000)
     rec.SetWords(False)
     proc = subprocess.Popen(
-        ["arecord", "-q", "-r", "16000", "-c", "1", "-f", "S16_LE",
-         "-d", str(seconds), "-t", "raw"], stdout=subprocess.PIPE)
-    final = ""
+        ["arecord", "-q", "-r", "16000", "-c", "1", "-f", "S16_LE", "-t", "raw"],
+        stdout=subprocess.PIPE)
+    text, partial = "", ""
+    last_change = time.monotonic()
+    started = time.monotonic()
     try:
         while True:
-            data = proc.stdout.read(4000)
+            data = proc.stdout.read(2000)
             if not data:
                 break
             if rec.AcceptWaveform(data):
                 piece = json.loads(rec.Result()).get("text", "")
                 if piece:
-                    final = piece
+                    text = piece
+                    last_change = time.monotonic()
+            new_partial = json.loads(rec.PartialResult()).get("partial", "")
+            if new_partial != partial:
+                partial = new_partial
+                last_change = time.monotonic()
+                if partial:
+                    sys.stderr.write(f"\r\U0001F3A4 {partial[:70]}  ")
+                    sys.stderr.flush()
+            had_speech = bool(text or partial)
+            if had_speech and time.monotonic() - last_change > 1.2:
+                break
+            if not had_speech and time.monotonic() - started > silence_timeout:
+                break
     finally:
         proc.terminate()
-        proc.wait(timeout=5)
-    tail = json.loads(rec.FinalResult()).get("text", "")
-    return (tail or final).strip()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    sys.stderr.write("\r\x1b[K")
+    sys.stderr.flush()
+    return (text or partial).strip()
 
 
 EXIT_WORDS = {"exit", "quit", "bye", "stop", "τελος", "τέλος", "σταματα", "σταμάτα", "αντιο", "αντίο"}
@@ -594,30 +640,52 @@ def cmd_voice(cfg, args, tools):
     if not VOICE_MODEL_DIR.is_dir():
         print(f"{RED}Voice model missing — run: bash install-x.sh{RESET}")
         return 1
+    if not mic_visible():
+        print(f"{RED}ΔΕΝ βλέπω μικρόφωνο στο Kali (arecord -l είναι κενό).{RESET}")
+        print("Bare metal: σύνδεσε ένα. Σε VM:")
+        print("  VirtualBox: Settings -> Audio -> Enable Audio (Host driver WASAPI),")
+        print("              μετά στο Kali: sudo apt install -y pulseaudio && pulseaudio --start")
+        print("  VMware: VM Settings -> Sound Card -> Connect + pick host microphone")
+        return 1
     from vosk import Model, SetLogLevel
     SetLogLevel(-1)
     vmodel = Model(str(VOICE_MODEL_DIR))
     lang = cfg.get("voice_lang", "el")
-    print(f"{BOLD}===== JARVIS-X VOICE ONLINE ====={RESET}")
-    print(f"{GRAY}Μίλα στο LISTENING. 'τέλος' για έξοδο. Εντολές: αυτόματες, καταγράφονται.{RESET}\n")
-    speak("Τζαρβις Χ ονλάιν." if lang == "el" else "Jarvis X online.", lang)
+    print(f"{GRAY}Έλεγχος μικροφώνου (1s)...{RESET}")
+    level = mic_level()
+    if level == -1:
+        print(f"{YELLOW}! Το mic υπάρχει αλλά δεν μπόρεσα να ηχογραφήσω (alsa/pulseaudio).{RESET}")
+    elif level < 15:
+        print(f"{YELLOW}! Το mic υπάρχει αλλά η ένταση είναι σχεδόν μηδέν (level={level:.0f}).")
+        print("  Έλεγξε: pavucontrol -> Input Devices -> unmute + ανέβα volume.{RESET}")
+    else:
+        print(f"{GREEN}✓ Mic ζωντανό (level={level:.0f}).{RESET}")
+    print(f"{BOLD}===== JARVIS-X VOICE ONLINE — LIVE ====={RESET}")
+    print(f"{GRAY}Μίλα ελεύθερα — θα δεις ζωντανά τι ακούει. Παύση 1.2s = τέλος πρότασης.")
+    print(f"Πες 'τέλος' για έξοδο. Εντολές τρέχουν αυτόματα, όλα καταγράφονται.{RESET}\n")
+    speak("Τζαρβις Χ ονλάιν. Σας ακούω." if lang == "el" else "Jarvis X online. I am listening.", lang)
+    empty_streak = 0
     while True:
-        print(f"{YELLOW}🎙  LISTENING...{RESET}", flush=True)
+        print(f"{YELLOW}🎙  ΜΙΛΑ ΕΛΕΥΘΕΡΑ...{RESET}", flush=True)
         try:
-            text = transcribe(vmodel)
+            text = listen_utterance(vmodel)
         except OSError as exc:
             print(f"{RED}Mic error: {exc}{RESET}\nCheck: arecord -l")
             return 1
         if not text:
-            print(f"{GRAY}(δεν άκουσα){RESET}")
+            empty_streak += 1
+            if empty_streak == 2:
+                print(f"{GRAY}(δύο κενές ακροάσεις — αν το mic δεν σε πιάνει, δοκίμασε:")
+                print(f" arecord -d 3 test.wav && aplay test.wav  για να ακούσεις τον εαυτό σου){RESET}")
             continue
+        empty_streak = 0
         print(f"{GREEN}you>{RESET} {text}")
         if text.lower().strip(" .!?") in EXIT_WORDS:
             bye = "Αντίο. Εδώ είμαι." if lang == "el" else "Goodbye."
             print(f"{CYAN}JARVIS-X:{RESET} {bye}")
             speak(bye, lang)
             return 0
-        print(f"{GRAY}[jarvis-x εργάζεται — μπορεί να τρέξει εντολές/tools]{RESET}")
+        print(f"{GRAY}[jarvis-X εργάζεται — μπορεί να τρέξει εντολές/tools]{RESET}")
         reply = agent_loop(cfg, text, tools, auto_yes=True)
         print(f"{CYAN}JARVIS-X:{RESET} {reply}\n")
         speak(reply, lang)

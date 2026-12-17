@@ -114,8 +114,16 @@ TEAM_ROLES = {
 
 # ---------------------------------------------------------------- config/log
 
+OLD_CONFIG_FILE = Path.home() / ".config" / "jarvis-kali" / "config.json"
+
+
 def load_config():
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not CONFIG_FILE.exists() and OLD_CONFIG_FILE.exists():
+        try:
+            CONFIG_FILE.write_text(OLD_CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+        except OSError:
+            pass
     cfg = {}
     if CONFIG_FILE.exists():
         try:
@@ -1029,6 +1037,48 @@ def cmd_doctor(cfg, _args):
     return 0 if ok else 1
 
 
+def cmd_models(cfg, _args):
+    try:
+        models = ollama_models(cfg)
+    except Exception as exc:  # noqa: BLE001
+        print(f"{RED}Cannot reach Ollama: {exc}{RESET}")
+        return 1
+    print(f"{BOLD}Ollama models:{RESET}")
+    for m in models:
+        mark = f"{GREEN}*{RESET}" if m in (cfg.get("chat_model"), cfg.get("coder_model"),
+                                           cfg.get("turbo_model")) else " "
+        print(f"  {mark} {m}")
+    print(f"{GRAY}(* = used by Jarvis. Set: jarvis model <name>){RESET}")
+    return 0
+
+
+def cmd_model(cfg, args, _tools):
+    name = getattr(args, "name", None)
+    if not name:
+        print(f"{BOLD}current chat model:{RESET} {cfg['chat_model']}")
+        print(f"{BOLD}current coder model:{RESET} {cfg['coder_model']}")
+        print("Set with: jarvis model <name>   (list: jarvis models)")
+        return 0
+    if name in ("fast", "chat"):
+        cfg["routing"] = "auto"
+    elif name == "heavy":
+        cfg["chat_model"] = cfg.get("coder_model", cfg["chat_model"])
+        cfg["routing"] = "off"
+    else:
+        cfg["chat_model"] = name
+        cfg["routing"] = "auto"
+    save_config(cfg)
+    print(f"{GREEN}chat model -> {cfg['chat_model']} (routing: {cfg['routing']}){RESET}")
+    return 0
+
+
+def cmd_authorize(cfg, args):
+    if not auth_gate(cfg, args.assume_authorized):
+        return 1
+    print(f"{GREEN}Already authorized — recorded in {CONFIG_FILE}{RESET}")
+    return 0
+
+
 def cmd_chat(cfg, args, tools):
     if not auth_gate(cfg, args.assume_authorized):
         return 1
@@ -1103,7 +1153,7 @@ def cmd_skill_install(cfg, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="jarvis-x", description="Jarvis-X — voice hacking & coding agent")
-    parser.add_argument("--version", action="version", version="jarvis-x 1.0.0")
+    parser.add_argument("--version", action="version", version="Jarvis 2.0 (unified engine)")
     sub = parser.add_subparsers(dest="command")
 
     p_ask = sub.add_parser("ask", help="one task")
@@ -1124,6 +1174,13 @@ def main(argv=None):
 
     p_voice = sub.add_parser("voice", help="talk to Jarvis-X")
     p_voice.add_argument("--assume-authorized", action="store_true")
+
+    sub.add_parser("models", help="list models available in Ollama")
+    p_model = sub.add_parser("model", help="set the default chat model")
+    p_model.add_argument("name", nargs="?")
+    p_auth = sub.add_parser("authorize", help="record the authorization confirmation")
+    p_auth.add_argument("-y", "--yes", action="store_true")
+    p_auth.add_argument("--assume-authorized", action="store_true")
 
     args = parser.parse_args(argv)
     if getattr(args, "yes", False):
@@ -1157,6 +1214,12 @@ def main(argv=None):
         return cmd_chat(cfg, args, tools)
     if args.command == "voice":
         return cmd_voice(cfg, args, tools)
+    if args.command == "models":
+        return cmd_models(cfg, args)
+    if args.command == "model":
+        return cmd_model(cfg, args, tools)
+    if args.command == "authorize":
+        return cmd_authorize(cfg, args)
     return 0
 
 

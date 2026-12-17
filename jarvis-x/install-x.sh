@@ -76,6 +76,13 @@ else
     echo "      piper voice already present"
 fi
 
+echo "[3c/5] retiring old jarvis-kali app (unified into this one)"
+OLD_DEST="${HOME}/.local/share/jarvis-kali"
+if [ -f "$OLD_DEST/jarvis.py" ]; then
+    mv "$OLD_DEST/jarvis.py" "$OLD_DEST/jarvis.py.old-$(date +%s)" 2>/dev/null || true
+    echo "      old engine disabled — 'jarvis' now runs the unified engine"
+fi
+
 echo "[4/5] app files"
 cp "$SRC/x.py" "$APP_DIR/x.py"
 [ -f "$SRC/gui.py" ] && cp "$SRC/gui.py" "$APP_DIR/gui.py"
@@ -113,17 +120,23 @@ case ":$PATH:" in
 esac
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.profile"
 
-if sudo -n ln -sf "$BIN/jarvis-x" /usr/local/bin/jarvis-x 2>/dev/null; then
-    sudo -n ln -sf "$BIN/jarvis-x" /usr/local/bin/jarvis 2>/dev/null || true
-    [ -f "$BIN/jarvis-x-gui" ] && sudo -n ln -sf "$BIN/jarvis-x-gui" /usr/local/bin/jarvis-x-gui 2>/dev/null || true
-    echo "      commands installed system-wide (jarvis, jarvis-x, jarvis-x-gui work everywhere)"
-else
-    cat > "$BIN/jarvis" <<LAUNCHER
+cat > "$BIN/jarvis" <<LAUNCHER
 #!/usr/bin/env bash
 exec python3 "$APP_DIR/x.py" "\$@"
 LAUNCHER
-    chmod +x "$BIN/jarvis"
-    echo "      note: open a NEW terminal or run 'source ~/.bashrc' before jarvis-x"
+chmod +x "$BIN/jarvis"
+cat > "$BIN/jarvis-voice" <<LAUNCHER
+#!/usr/bin/env bash
+exec python3 "$APP_DIR/x.py" voice "\$@"
+LAUNCHER
+chmod +x "$BIN/jarvis-voice"
+if sudo -n ln -sf "$BIN/jarvis-x" /usr/local/bin/jarvis-x 2>/dev/null; then
+    sudo -n ln -sf "$BIN/jarvis-x" /usr/local/bin/jarvis 2>/dev/null || true
+    sudo -n ln -sf "$BIN/jarvis-voice" /usr/local/bin/jarvis-voice 2>/dev/null || true
+    [ -f "$BIN/jarvis-x-gui" ] && sudo -n ln -sf "$BIN/jarvis-x-gui" /usr/local/bin/jarvis-x-gui 2>/dev/null || true
+    echo "      commands installed system-wide (jarvis, jarvis-voice, jarvis-x, jarvis-x-gui work everywhere)"
+else
+    echo "      note: open a NEW terminal or run 'source ~/.bashrc' before jarvis"
 fi
 
 echo "      check: $(PATH="$BIN:$PATH" jarvis-x --version 2>/dev/null || echo MISSING)"
@@ -140,4 +153,4 @@ fi
 echo
 echo "Jarvis-X installed. Two ways to use it:"
 echo "  GUI (parathyro):     jarvis-x-gui     (i 'Jarvis-X Studio' sto menou efarmogon)"
-echo "  Terminal:            jarvis-x chat | voice | ask | doctor   (grapse mono: jarvis)"
+echo "  Terminal:            jarvis voice | chat | ask | doctor"

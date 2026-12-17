@@ -1,5 +1,12 @@
 # Jarvis-Kali
 
+
+> **Jarvis 2.0 — unified app.** The old separate jarvis-kali engine is retired:
+> `install.sh` now installs ONE engine. `jarvis`, `jarvis-voice`, `jarvis-x`
+> and `jarvis-x-gui` all run it. Your old config, authorization and logs are
+> migrated automatically. Verify after install:  `jarvis --version`  →  Jarvis 2.0
+
+
 A local AI agent for **Kali Linux**, powered entirely by your own **Ollama** models.
 Zero third-party Python dependencies — Python 3.9+ standard library only, so the
 install cannot break.

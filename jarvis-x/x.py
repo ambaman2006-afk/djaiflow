@@ -41,6 +41,7 @@ VOICE_MODEL_DIR = APP_HOME / "vosk-model"
 DEFAULT_CONFIG = {
     "chat_model": "orcarouter/Qwen3.8-27B-Uncensored:latest",
     "coder_model": "qwen3-coder:latest",
+    "quick_model": "qwen3:1.7b",
     "stt_engine": "vosk",
     "stt_whisper_model": "base",
     "ollama_url": "http://localhost:11434",
@@ -194,7 +195,7 @@ def with_available(cfg):
 def _fallback_model(cfg, missing):
     """Best model that actually exists, when the chosen one 404s."""
     avail = cfg.get("_avail") or []
-    for name in (cfg.get("chat_model"), cfg.get("coder_model")):
+    for name in (cfg.get("chat_model"), cfg.get("coder_model"), cfg.get("quick_model")):
         if name and name != missing and name in avail:
             return name
     for name in avail:
@@ -211,10 +212,13 @@ def pick_model(cfg, query):
 
     chat = cfg.get("chat_model")
     coder = cfg.get("coder_model")
+    quick = cfg.get("quick_model")
     if cfg.get("routing") == "off":
         return coder if have(coder) else chat
     if HEAVY_HINTS.search(query) or len(query) > 90:
         return coder if have(coder) else chat
+    if quick and have(quick):
+        return quick
     return chat if have(chat) else coder
 
 
@@ -1034,6 +1038,9 @@ def cmd_doctor(cfg, _args):
         print(f"    {GRAY}models: {', '.join(models) or '(none)'}{RESET}")
         for label, name in (("chat model", cfg["chat_model"]), ("coder model", cfg["coder_model"])):
             check(f"{label} present ({name})", name in models, f"ollama pull {name}")
+        check(f"quick model present ({cfg.get('quick_model')})",
+              cfg.get("quick_model") in models, "ollama pull " + str(cfg.get("quick_model")),
+              warn_only=True)
     except Exception:  # noqa: BLE001
         check("ollama reachable", False, "sudo systemctl start ollama")
     tools, errors = load_plugins()
@@ -1058,7 +1065,8 @@ def cmd_models(cfg, _args):
         return 1
     print(f"{BOLD}Ollama models:{RESET}")
     for m in models:
-        mark = f"{GREEN}*{RESET}" if m in (cfg.get("chat_model"), cfg.get("coder_model")) else " "
+        mark = f"{GREEN}*{RESET}" if m in (cfg.get("chat_model"), cfg.get("coder_model"),
+                                           cfg.get("quick_model")) else " "
         print(f"  {mark} {m}")
     print(f"{GRAY}(* = used by Jarvis. Set: jarvis model <name>){RESET}")
     return 0
@@ -1081,6 +1089,27 @@ def cmd_model(cfg, args, _tools):
         cfg["routing"] = "auto"
     save_config(cfg)
     print(f"{GREEN}chat model -> {cfg['chat_model']} (routing: {cfg['routing']}){RESET}")
+    return 0
+
+
+def cmd_fast(cfg, args, _tools):
+    name = getattr(args, "name", None)
+    if not name:
+        print(f"{BOLD}quick model:{RESET} {cfg.get('quick_model')}")
+        print("Πηγαίνει σε απλές συζητήσεις — οι βαριές δουλειές πάνε στα δύο μεγάλα.")
+        print("Change: jarvis fast <model>   (list: jarvis models)")
+        return 0
+    if name == "off":
+        cfg["quick_model"] = ""
+        save_config(cfg)
+        print(f"{GREEN}quick model disabled — everything routes to the two big models.{RESET}")
+        return 0
+    cfg["quick_model"] = name
+    save_config(cfg)
+    print(f"{GREEN}quick model -> {name}{RESET}")
+    if name not in (cfg.get("_avail") or []):
+        print(f"{YELLOW}Δεν το βλέπω στο Ollama — τράβηξέ το με: ollama pull {name}{RESET}")
+        print(f"{GRAY}(μέχρι να το τραβήξεις, δεν θα χρησιμοποιείται ΚΑΘΟΛΟΥ — ούτε error ούτε καθυστέρηση){RESET}")
     return 0
 
 
@@ -1196,7 +1225,7 @@ def cmd_skill_install(cfg, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="jarvis-x", description="Jarvis-X — voice hacking & coding agent")
-    parser.add_argument("--version", action="version", version="Jarvis 3.0 (OpenJarvis unified engine)")
+    parser.add_argument("--version", action="version", version="Jarvis 3.1 (OpenJarvis — three-model engine)")
     sub = parser.add_subparsers(dest="command")
 
     p_ask = sub.add_parser("ask", help="one task")
@@ -1227,6 +1256,8 @@ def main(argv=None):
 
     sub.add_parser("update", help="update Jarvis from GitHub and hot-install it")
     sub.add_parser("gui", help="open the Jarvis Studio window")
+    p_fast = sub.add_parser("fast", help="show or set the quick model (jarvis fast <name>, or: jarvis fast off)")
+    p_fast.add_argument("name", nargs="?")
 
     args = parser.parse_args(argv)
     if getattr(args, "yes", False):
@@ -1270,6 +1301,8 @@ def main(argv=None):
         return cmd_update(cfg, args)
     if args.command == "gui":
         return cmd_gui(cfg, args)
+    if args.command == "fast":
+        return cmd_fast(cfg, args, tools)
     return 0
 
 

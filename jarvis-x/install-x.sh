@@ -151,9 +151,11 @@ echo "      check: $(PATH="$BIN:$PATH" jarvis-x --version 2>/dev/null || echo MI
 
 echo "[5/5] models via Ollama"
 if command -v ollama >/dev/null 2>&1; then
-    echo "      ollama found — Jarvis-X uses exactly these two:"
-    echo "        ollama pull orcarouter/Qwen3.8-27B-Uncensored:latest   (chat/voice brain)"
+    echo "      ollama found — Jarvis uses exactly these three:"
+    echo "        ollama pull orcarouter/Qwen3.8-27B-Uncensored:latest   (big chat brain)"
     echo "        ollama pull qwen3-coder:latest                          (code/hacking brain)"
+    echo "        ollama pull qwen3:1.7b                                  (quick model, optional)"
+    echo "      (the quick model is optional: if missing, it is skipped with no error)"
 else
     echo "      ollama NOT installed — run: curl -fsSL https://ollama.com/install.sh | sh"
 fi

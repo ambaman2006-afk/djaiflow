@@ -193,7 +193,7 @@ class App:
         rec.SetWords(False)
         proc = subprocess.Popen(
             ["arecord", "-q", "-r", "16000", "-c", "1", "-f", "S16_LE", "-t", "raw"],
-            stdout=subprocess.PIPE)
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         text, partial = "", ""
         last_change = time.monotonic()
         try:

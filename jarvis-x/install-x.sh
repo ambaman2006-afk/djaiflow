@@ -29,7 +29,7 @@ from pathlib import Path
 cfg_file = Path(sys.argv[1])
 cfg = json.loads(cfg_file.read_text()) if cfg_file.exists() else {}
 cfg["stt_engine"] = "whisper"
-cfg.setdefault("stt_whisper_model", "base")
+cfg["stt_whisper_model"] = "small"
 cfg_file.write_text(json.dumps(cfg, indent=2))
 print("  stt_engine set to whisper in", cfg_file)
 PYCFG
@@ -57,6 +57,24 @@ else
     unzip -q "$TMP/model.zip" -d "$TMP"
     mv "$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1)" "$APP_DIR/vosk-model"
     rm -rf "$TMP"
+fi
+
+echo "[3a2/5] accurate speech recognition (faster-whisper, replaces weak vosk)"
+if pip3 install --break-system-packages -q faster-whisper 2>/dev/null || pip3 install -q faster-whisper 2>/dev/null; then
+    CFG="${HOME}/.config/jarvis-x/config.json"
+    mkdir -p "$(dirname "$CFG")"
+    python3 - "$CFG" <<'PYCFG'
+import json, sys
+from pathlib import Path
+cfg_file = Path(sys.argv[1])
+cfg = json.loads(cfg_file.read_text()) if cfg_file.exists() else {}
+cfg["stt_engine"] = "whisper"
+cfg["stt_whisper_model"] = "small"
+cfg_file.write_text(json.dumps(cfg, indent=2))
+print("      speech engine -> whisper-small (much better Greek)")
+PYCFG
+else
+    echo "      faster-whisper install failed — staying on vosk (run later: bash install-x.sh whisper)"
 fi
 
 echo "[3b/5] natural voice (piper neural TTS, ~90 MB)"

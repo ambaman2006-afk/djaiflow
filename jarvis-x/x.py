@@ -751,7 +751,7 @@ def listen_utterance(vmodel, silence_timeout=20):
     rec.SetWords(False)
     proc = subprocess.Popen(
         ["arecord", "-q", "-r", "16000", "-c", "1", "-f", "S16_LE", "-t", "raw"],
-        stdout=subprocess.PIPE)
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     text, partial = "", ""
     last_change = time.monotonic()
     started = time.monotonic()
@@ -805,11 +805,12 @@ def record_utterance(wav_path, silence_timeout=20, max_len=30, threshold=110, on
     captured (and writes a 16kHz mono WAV), False if the mic stayed silent."""
     proc = subprocess.Popen(
         ["arecord", "-q", "-r", "16000", "-c", "1", "-f", "S16_LE", "-t", "raw"],
-        stdout=subprocess.PIPE)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     frames = []
     speech = False
     start = time.monotonic()
     last_sound = start
+    err_out = ""
     try:
         while True:
             data = proc.stdout.read(3200)
@@ -836,7 +837,13 @@ def record_utterance(wav_path, silence_timeout=20, max_len=30, threshold=110, on
             proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             proc.kill()
+        try:
+            err_out = (proc.stderr.read() or b"").decode(errors="replace").strip()[-200:]
+        except Exception:  # noqa: BLE001
+            err_out = ""
     if not frames:
+        if proc.returncode not in (0, None, -15, -2):
+            raise OSError(f"arecord failed (rc={proc.returncode}): {err_out or 'no output'}")
         return False
     wav_path = Path(wav_path)
     wav_path.parent.mkdir(parents=True, exist_ok=True)
@@ -910,14 +917,14 @@ def cmd_voice(cfg, args, tools):
     lang = cfg.get("voice_lang", "el")
     print(f"{GRAY}Έλεγχος μικροφώνου (1s)...{RESET}")
     level = mic_level()
-    mic_threshold = 110
+    mic_threshold = 80
     if level == -1:
         print(f"{YELLOW}! Το mic υπάρχει αλλά δεν μπόρεσα να ηχογραφήσω (alsa/pulseaudio).{RESET}")
     elif level < 15:
         print(f"{YELLOW}! Το mic υπάρχει αλλά η ένταση είναι σχεδόν μηδέν (level={level:.0f}).")
         print("  Έλεγξε: pavucontrol -> Input Devices -> unmute + ανέβα volume.{RESET}")
     else:
-        mic_threshold = max(70, int(level * 3))
+        mic_threshold = max(45, int(level * 2.5))
         print(f"{GREEN}✓ Mic ζωντανό (level={level:.0f}, threshold={mic_threshold}).{RESET}")
     transcript = APP_HOME / "voice-transcript.log"
     transcript.parent.mkdir(parents=True, exist_ok=True)
@@ -1113,6 +1120,30 @@ def cmd_fast(cfg, args, _tools):
     return 0
 
 
+def cmd_stt(cfg, args, _tools):
+    val = getattr(args, "engine", None)
+    choices = ("vosk", "whisper-tiny", "whisper-base", "whisper-small", "whisper-medium")
+    if not val:
+        eng = cfg.get("stt_engine", "vosk")
+        model = cfg.get("stt_whisper_model", "base") if eng == "whisper" else ""
+        print(f"{BOLD}speech recognition:{RESET} {eng} {model}".rstrip())
+        print("Switch: jarvis stt whisper-small|whisper-base|whisper-tiny|vosk")
+        return 0
+    if val not in choices:
+        print(f"Choose one of: {' | '.join(choices)}")
+        return 1
+    if val == "vosk":
+        cfg["stt_engine"] = "vosk"
+    else:
+        cfg["stt_engine"] = "whisper"
+        cfg["stt_whisper_model"] = val.split("-", 1)[1]
+    save_config(cfg)
+    print(f"{GREEN}speech recognition -> {val}{RESET}")
+    if cfg["stt_engine"] == "whisper":
+        print(f"{GRAY}(whisper downloads its model on first use and is much better at Greek){RESET}")
+    return 0
+
+
 def cmd_gui(_cfg, _args):
     gui = Path(__file__).resolve().parent / "gui.py"
     if not gui.is_file():
@@ -1225,7 +1256,7 @@ def cmd_skill_install(cfg, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="jarvis-x", description="Jarvis-X — voice hacking & coding agent")
-    parser.add_argument("--version", action="version", version="Jarvis 3.1 (OpenJarvis — three-model engine)")
+    parser.add_argument("--version", action="version", version="Jarvis 3.2 (OpenJarvis — whisper voice)")
     sub = parser.add_subparsers(dest="command")
 
     p_ask = sub.add_parser("ask", help="one task")
@@ -1258,6 +1289,9 @@ def main(argv=None):
     sub.add_parser("gui", help="open the Jarvis Studio window")
     p_fast = sub.add_parser("fast", help="show or set the quick model (jarvis fast <name>, or: jarvis fast off)")
     p_fast.add_argument("name", nargs="?")
+
+    p_stt = sub.add_parser("stt", help="show or switch the speech engine (jarvis stt whisper-small)")
+    p_stt.add_argument("engine", nargs="?")
 
     args = parser.parse_args(argv)
     if getattr(args, "yes", False):
@@ -1303,6 +1337,8 @@ def main(argv=None):
         return cmd_gui(cfg, args)
     if args.command == "fast":
         return cmd_fast(cfg, args, tools)
+    if args.command == "stt":
+        return cmd_stt(cfg, args, tools)
     return 0
 
 

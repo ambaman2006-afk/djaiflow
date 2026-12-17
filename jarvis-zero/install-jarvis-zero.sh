@@ -74,17 +74,24 @@ if command -v ollama >/dev/null 2>&1; then
 fi
 
 # ---------- repo with the overlay ----------
+REPO_URL="https://github.com/ambaman2006-afk/djaiflow"
 REPO_DIR="$HOME/jarvis-zero/djaiflow"
-if [ -d "$REPO_DIR/.git" ]; then
-  git -C "$REPO_DIR" pull --ff-only >/dev/null 2>&1 || true
-else
-  info "Katevasmo jarvis-zero paketou..."
-  mkdir -p "$HOME/jarvis-zero"
+OVERLAY=""
+for BR in main vibe/jarvis-zero-36ac77; do
+  info "Katevasmo jarvis-zero paketou ($BR)..."
   rm -rf "$REPO_DIR"
-  git clone --depth 1 https://github.com/ambaman2006-afk/djaiflow "$REPO_DIR" >/dev/null 2>&1 || { fail "Apotyxia katevasmatos repo"; FAILURES=$((FAILURES+1)); }
+  mkdir -p "$HOME/jarvis-zero"
+  if git clone --depth 1 -b "$BR" "$REPO_URL" "$REPO_DIR" >/dev/null 2>&1 \
+     && [ -d "$REPO_DIR/jarvis-zero/overlay/usr" ]; then
+    OVERLAY="$REPO_DIR/jarvis-zero/overlay/usr"
+    ok "Paketo etoimo ($BR)"
+    break
+  fi
+done
+if [ -z "$OVERLAY" ]; then
+  fail "Den vrethike overlay - tsekare internet i ektelese: git clone https://github.com/ambaman2006-afk/djaiflow ~/jarvis-zero/djaiflow"
+  FAILURES=$((FAILURES+1))
 fi
-OVERLAY="$REPO_DIR/jarvis-zero/overlay/usr"
-if [ ! -d "$OVERLAY" ]; then fail "Den vrethike overlay sto $OVERLAY"; FAILURES=$((FAILURES+1)); fi
 
 # ---------- agent-zero container ----------
 if $SUDO docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'jarvis-zero'; then

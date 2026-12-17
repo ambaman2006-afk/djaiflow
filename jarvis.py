@@ -17,10 +17,13 @@ Safety model
 
 import argparse
 import importlib.util
+import itertools
 import json
 import os
 import subprocess
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -41,6 +44,7 @@ DEFAULT_CONFIG = {
     "ollama_url": os.environ.get("JARVIS_OLLAMA_URL", "http://localhost:11434"),
     "max_turns": 12,
     "shell_timeout": 300,
+    "request_timeout": 3600,
     "auto_approve": False,
     "authorized_at": None,
 }
@@ -131,12 +135,52 @@ def ollama_error_hint(err):
 def ollama_chat(cfg, messages, model=None):
     url = cfg["ollama_url"].rstrip("/") + "/api/chat"
     payload = {"model": model or cfg["model"], "messages": messages, "stream": False}
-    return http_json(url, payload)["message"]["content"]
+    timeout = int(cfg.get("request_timeout", 3600))
+    return http_json(url, payload, timeout=timeout)["message"]["content"]
 
 
 def ollama_models(cfg):
     url = cfg["ollama_url"].rstrip("/") + "/api/tags"
     return [m["name"] for m in http_json(url, None, timeout=10).get("models", [])]
+
+
+# --------------------------------------------------------------------------
+# thinking spinner — the model can take minutes on CPU; show it's alive
+# --------------------------------------------------------------------------
+
+class Spinner:
+    FRAMES = itertools.cycle("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+
+    def __init__(self, label):
+        self.label = label
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self):
+        if not sys.stderr.isatty():
+            print(f"{GRAY}{self.label}...{RESET}", file=sys.stderr, flush=True)
+            return
+        self._thread = threading.Thread(target=self._spin, daemon=True)
+        self._thread.start()
+
+    def _spin(self):
+        start = time.monotonic()
+        while not self._stop.wait(1.0):
+            secs = int(time.monotonic() - start)
+            frame = next(self.FRAMES)
+            sys.stderr.write(f"\r{GRAY}{frame} {self.label} — {secs}s{RESET}\x1b[K")
+            sys.stderr.flush()
+
+    def stop(self):
+        if self._thread is not None:
+            self._stop.set()
+            self._thread.join(timeout=2)
+            self._thread = None
+            try:
+                sys.stderr.write("\r\x1b[K")
+                sys.stderr.flush()
+            except OSError:
+                pass
 
 
 # --------------------------------------------------------------------------
@@ -382,19 +426,51 @@ def agent_loop(cfg, query, tools, auto_yes, model=None):
     ]
     log_session(f"QUERY {query!r}")
     for _ in range(int(cfg["max_turns"])):
+        spinner = Spinner(
+            f"Jarvis is thinking (model: {model or cfg['model']}) — big models can need minutes"
+        )
+        spinner.start()
         try:
             reply = ollama_chat(cfg, messages, model=model)
         except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="replace")[:300]
+            spinner.stop()
+            body = exc.read().decode("utf-8", errors="replace")[:500]
             if exc.code == 404:
                 return (
                     f"{RED}Model '{model or cfg['model']}' not found in Ollama.{RESET}\n"
                     f"See what you have: ollama list\n"
                     f"Then set it: jarvis model <name>"
                 )
+            if "memory" in body.lower() or "out of memory" in body.lower():
+                return (
+                    f"{RED}The model does not fit in this machine's memory.{RESET}\n"
+                    f"Ollama said: {body}\n"
+                    f"Options:\n"
+                    f"  jarvis model qwen3-coder:latest          (switch model)\n"
+                    f"  ollama pull <smaller-model>              (smaller quant/size)\n"
+                    f"  close other apps, or run on a machine with more RAM/GPU"
+                )
             return f"{RED}Ollama HTTP {exc.code}: {body}{RESET}"
-        except (urllib.error.URLError, OSError):
+        except TimeoutError:
+            spinner.stop()
+            return (
+                f"{RED}Ollama did not answer in time.{RESET}\n"
+                f"The model may be too big for this machine. Check: ollama ps\n"
+                f"Or switch: jarvis model <smaller-model>"
+            )
+        except urllib.error.URLError as exc:
+            spinner.stop()
+            if isinstance(exc.reason, TimeoutError):
+                return (
+                    f"{RED}Ollama did not answer in time.{RESET}\n"
+                    f"The model may be too big for this machine. Check: ollama ps\n"
+                    f"Or switch: jarvis model <smaller-model>"
+                )
             return ollama_error_hint(cfg["ollama_url"])
+        except (urllib.error.URLError, OSError):
+            spinner.stop()
+            return ollama_error_hint(cfg["ollama_url"])
+        spinner.stop()
 
         data = extract_json(reply)
         if data is None or "tool" not in data:
@@ -549,7 +625,7 @@ def cmd_skill_new(_cfg, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="jarvis", description="Jarvis-Kali — local AI agent (Ollama)")
-    parser.add_argument("--version", action="version", version="jarvis-kali 1.0.0")
+    parser.add_argument("--version", action="version", version="jarvis-kali 1.1.0")
     sub = parser.add_subparsers(dest="command")
 
     p_ask = sub.add_parser("ask", help="ask one question / give one task")

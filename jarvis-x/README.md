@@ -17,7 +17,9 @@ your router, TryHackMe/HackTheBox machines). Authentication-bypass devices
 (USB unlockers etc.) are out of scope and not included. Every action is logged
 to `~/.local/share/jarvis-x/session.log`.
 
-## Install (Kali)
+## Install / Update (Kali)
+
+One command — it updates itself from GitHub, then installs everything:
 
 ```bash
 cd jarvis-x

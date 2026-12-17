@@ -6,6 +6,18 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="${HOME}/.local/share/jarvis-x"
 BIN="${HOME}/.local/bin"
 
+if git -C "$SRC" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if [ -n "$(git -C "$SRC" status --porcelain -- jarvis-x 2>/dev/null)" ]; then
+        echo "[0/5] local changes in app files — restoring official version"
+        git -C "$SRC" checkout -- jarvis-x 2>/dev/null || true
+    fi
+    if git -C "$SRC" pull --ff-only -q 2>/dev/null; then
+        echo "[0/5] updated from GitHub"
+    else
+        echo "[0/5] update skipped (offline?) — continuing with current files"
+    fi
+fi
+
 if [ "${1:-}" = "whisper" ]; then
     echo "[whisper] installing faster-whisper (better accuracy, slightly slower)"
     pip3 install --break-system-packages -q faster-whisper 2>/dev/null || pip3 install -q faster-whisper

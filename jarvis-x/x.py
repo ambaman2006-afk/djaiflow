@@ -1056,6 +1056,8 @@ def main(argv=None):
     p_voice.add_argument("--assume-authorized", action="store_true")
 
     args = parser.parse_args(argv)
+    if getattr(args, "yes", False):
+        args.assume_authorized = True
     if not args.command:
         parser.print_help()
         return 0

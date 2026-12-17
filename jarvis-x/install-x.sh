@@ -68,6 +68,16 @@ import json, sys
 from pathlib import Path
 cfg_file = Path(sys.argv[1])
 cfg = json.loads(cfg_file.read_text()) if cfg_file.exists() else {}
+if not any(k in cfg for k in ("chat_model", "authorized_at")):
+    old_cfg_file = Path.home() / ".config/jarvis-kali/config.json"
+    if old_cfg_file.exists():
+        try:
+            old = json.loads(old_cfg_file.read_text())
+            for k, v in old.items():
+                cfg.setdefault(k, v)
+            print("      carried over old settings (authorization included)")
+        except (json.JSONDecodeError, OSError):
+            pass
 cfg["stt_engine"] = "whisper"
 cfg["stt_whisper_model"] = "small"
 cfg_file.write_text(json.dumps(cfg, indent=2))

@@ -1,0 +1,7 @@
+name: jarvis_hax
+title: Jarvis Hax
+description: Authorized-targets-only security toolkit - passive recon, HTTP recon, Tor control and a Kali command reference.
+version: 1.0.0
+settings_sections: []
+per_project_config: false
+per_agent_config: false

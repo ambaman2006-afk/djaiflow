@@ -71,6 +71,28 @@ SYSTEM_PREAMBLE = (
     "instead of doing everything alone."
 )
 
+THINK_RE = re.compile(re.escape("<") + "think" + re.escape(">") +
+                      ".*?" + re.escape("<") + "/think" + re.escape(">"),
+                      re.S)
+
+
+def strip_think(text):
+    """Remove Qwen3 internal-thinking blocks from a reply."""
+    return THINK_RE.sub("", str(text)).strip()
+
+
+NO_THINK_NOTE = (
+    "\n\nAnswer directly and immediately. Do NOT write internal reasoning, "
+    "do NOT emit any thinking tags; give only the final reply. (/no_think)"
+)
+
+SYSTEM_LIGHT = (
+    "You are Jarvis, a friendly, sharp assistant on the user's Kali Linux "
+    "machine. Answer in the user's language, briefly and naturally, like a "
+    "real assistant. You cannot run tools in this mode; if the request needs "
+    "tools, code or scans, say you will switch to the heavy brain." + NO_THINK_NOTE
+)
+
 HEAVY_HINTS = re.compile(
     r"script|code|python|c\+\+|write|build|scan|nmap|exploit|vulnerab|analy|brute"
     r"|hydra|sqlmap|payload|shell|report|patch|decompile|reverse|malware|forensic",
@@ -599,8 +621,13 @@ def tools_block(tools):
 def agent_loop(cfg, query, tools, auto_yes, model=None):
     model = model or pick_model(cfg, query)
     log_session(f"QUERY model={model} {query!r}")
+    if model == cfg.get("quick_model"):
+        system_prompt = SYSTEM_LIGHT
+    else:
+        system_prompt = (SYSTEM_PREAMBLE + "\n\nTools:\n" + tools_block(tools)
+                         + NO_THINK_NOTE)
     messages = [
-        {"role": "system", "content": SYSTEM_PREAMBLE + "\n\nTools:\n" + tools_block(tools)},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": query},
     ]
     for _ in range(int(cfg["max_turns"])):
@@ -631,9 +658,19 @@ def agent_loop(cfg, query, tools, auto_yes, model=None):
             return (f"{RED}Cannot reach Ollama.{RESET} Try: sudo systemctl start ollama")
         spinner.stop()
 
+        reply = strip_think(reply)
         data = extract_json(reply)
         if data is None or "tool" not in data:
             answer = data.get("answer") if isinstance(data, dict) else reply
+            answer = strip_think(answer)
+            if not str(answer).strip() and model == cfg.get("quick_model"):
+                big = cfg.get("chat_model") if cfg.get("chat_model") != model else cfg.get("coder_model")
+                if big and big != model:
+                    log_session(f"EMPTY_ANSWER {model} -> retry with {big}")
+                    print(f"{GRAY}[quick model came back empty — handing over to {big}]{RESET}")
+                    return agent_loop(cfg, query, tools, auto_yes, model=big)
+            if not str(answer).strip():
+                answer = "Δεν έλαβα απάντηση από το μοντέλο — ξαναρώτα ή πρόσθεσε λεπτομέρειες."
             log_session(f"ANSWER {answer!r}")
             return answer
 
@@ -855,16 +892,86 @@ def record_utterance(wav_path, silence_timeout=20, max_len=30, threshold=110, on
     return True
 
 
+WHISPER_FILES = ("model.bin", "config.json", "tokenizer.json",
+                 "vocabulary.txt", "preprocessor_config.json")
+WHISPER_MIN_MODEL_BIN = 50 * 1024 * 1024  # corrupted partial downloads break ctranslate2
+
+
+def whisper_local_dir(name):
+    """Existing local copy of the whisper model, if complete."""
+    d = APP_HOME / "whisper-models" / name
+    model_bin = d / "model.bin"
+    if model_bin.is_file() and model_bin.stat().st_size >= WHISPER_MIN_MODEL_BIN:
+        return d
+    return None
+
+
+def _whisper_hf_cache_dir(name):
+    """Reuse a model already downloaded by huggingface_hub, if any."""
+    cache = Path.home() / ".cache" / "huggingface" / "hub"
+    pattern = f"models--Systran--faster-whisper-{name}"
+    for snap in sorted((cache / pattern / "snapshots").glob("*") if (cache / pattern).is_dir() else []):
+        if (snap / "model.bin").is_file() and (snap / "model.bin").stat().st_size >= WHISPER_MIN_MODEL_BIN:
+            return snap
+    return None
+
+
+def download_whisper_model(name):
+    """Download the whisper model directly (full files, no HF hub SDK,
+    no token, no rate-limit warnings)."""
+    d = APP_HOME / "whisper-models" / name
+    d.mkdir(parents=True, exist_ok=True)
+    for fname in WHISPER_FILES:
+        dest = d / fname
+        if dest.is_file() and dest.stat().st_size > 0:
+            continue
+        url = (f"https://huggingface.co/Systran/faster-whisper-{name}"
+               f"/resolve/main/{fname}")
+        tmp = dest.with_name(dest.name + ".part")
+        print(f"{GRAY}   downloading {fname} ...{RESET}", flush=True)
+        proc = subprocess.run(["curl", "-fL", "--retry", "3", "--retry-delay", "2",
+                               "-o", str(tmp), url],
+                              capture_output=True, text=True, timeout=1800)
+        if proc.returncode != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"download failed for {fname}")
+        if fname == "model.bin" and tmp.stat().st_size < WHISPER_MIN_MODEL_BIN:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError("model.bin downloaded incomplete — retry later")
+        tmp.replace(dest)
+    return d
+
+
+def _whisper_model_arg(cfg):
+    name = cfg.get("stt_whisper_model", "small")
+    local = whisper_local_dir(name) or _whisper_hf_cache_dir(name)
+    if local is not None:
+        return str(local), None
+    try:
+        return str(download_whisper_model(name)), None
+    except Exception as exc:  # noqa: BLE001
+        return name, str(exc)
+
+
 def stt_transcribe(wav_path, cfg, vmodel=None):
     """Transcribe a WAV with the configured engine. Returns (text, error)."""
     engine = cfg.get("stt_engine", "vosk")
     try:
         if engine == "whisper":
             from faster_whisper import WhisperModel
-            model = WhisperModel(cfg.get("stt_whisper_model", "base"),
-                                 device="cpu", compute_type="int8")
-            segments, _ = model.transcribe(wav_path)
+            model_arg, dl_err = _whisper_model_arg(cfg)
+            if dl_err:
+                return "", (f"whisper model unavailable ({dl_err}). "
+                            "Fix your connection and try again, or switch: jarvis stt vosk")
+            try:
+                model = WhisperModel(model_arg, device="cpu", compute_type="int8")
+            except TypeError:
+                model = WhisperModel(model_arg)
+            lang = cfg.get("voice_lang") or None
+            segments, _ = model.transcribe(wav_path, language=lang)
             return " ".join(seg.text for seg in segments).strip(), None
+        if vmodel is None:
+            return "", "vosk model not loaded"
         if vmodel is None:
             return "", "vosk model not loaded"
         from vosk import KaldiRecognizer

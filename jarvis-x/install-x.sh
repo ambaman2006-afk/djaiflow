@@ -45,9 +45,9 @@ esac
 
 echo "[5/5] models via Ollama"
 if command -v ollama >/dev/null 2>&1; then
-    echo "      ollama found — make sure your models exist:"
-    echo "        ollama pull qwen3.5:2b                              (fast, 1.8 GB)"
-    echo "        ollama pull orcarouter/Qwen3.8-27B-Uncensored:latest (heavy, 17 GB)"
+    echo "      ollama found — Jarvis-X uses exactly these two:"
+    echo "        ollama pull orcarouter/Qwen3.8-27B-Uncensored:latest   (chat/voice brain)"
+    echo "        ollama pull qwen3-coder:latest                          (code/hacking brain)"
 else
     echo "      ollama NOT installed — run: curl -fsSL https://ollama.com/install.sh | sh"
 fi

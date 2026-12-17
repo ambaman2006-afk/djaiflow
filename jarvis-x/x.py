@@ -37,8 +37,8 @@ LOG_FILE = APP_HOME / "session.log"
 VOICE_MODEL_DIR = APP_HOME / "vosk-model"
 
 DEFAULT_CONFIG = {
-    "fast_model": "qwen3.5:2b",
-    "heavy_model": "orcarouter/Qwen3.8-27B-Uncensored:latest",
+    "chat_model": "orcarouter/Qwen3.8-27B-Uncensored:latest",
+    "coder_model": "qwen3-coder:latest",
     "ollama_url": "http://localhost:11434",
     "routing": "auto",
     "max_turns": 12,
@@ -161,10 +161,10 @@ def ollama_chat(cfg, messages, model):
 
 def pick_model(cfg, query):
     if cfg.get("routing") != "auto":
-        return cfg.get("heavy_model") or cfg["fast_model"]
+        return cfg.get("coder_model") or cfg.get("chat_model")
     if HEAVY_HINTS.search(query) or len(query) > 90:
-        return cfg.get("heavy_model") or cfg["fast_model"]
-    return cfg.get("fast_model") or cfg.get("heavy_model")
+        return cfg.get("coder_model") or cfg.get("chat_model")
+    return cfg.get("chat_model") or cfg.get("coder_model")
 
 
 # ---------------------------------------------------------------- spinner
@@ -398,7 +398,7 @@ def run_team(cfg, args, tools, auto_yes):
         roles = ["recon", "reporter"]
     if "reporter" not in roles:
         roles.append("reporter")
-    model = cfg.get("heavy_model") or cfg.get("fast_model")
+    model = cfg.get("chat_model") or cfg.get("coder_model")
     findings = []
     log_session(f"TEAM objective={objective!r} roles={roles}")
     for i, role in enumerate(roles, 1):
@@ -641,7 +641,7 @@ def cmd_doctor(cfg, _args):
         models = ollama_models(cfg)
         check("ollama reachable", True)
         print(f"    {GRAY}models: {', '.join(models) or '(none)'}{RESET}")
-        for label, name in (("fast model", cfg["fast_model"]), ("heavy model", cfg["heavy_model"])):
+        for label, name in (("chat model", cfg["chat_model"]), ("coder model", cfg["coder_model"])):
             check(f"{label} present ({name})", name in models, f"ollama pull {name}")
     except Exception:  # noqa: BLE001
         check("ollama reachable", False, "sudo systemctl start ollama")
@@ -678,9 +678,9 @@ def cmd_chat(cfg, args, tools):
         if line.startswith("/model "):
             val = line.split(None, 1)[1].strip()
             cfg["routing"] = "off"
-            cfg["heavy_model"] = {"fast": cfg["fast_model"], "heavy": cfg["heavy_model"]}.get(val, val)
+            cfg["chat_model"] = {"chat": cfg["chat_model"], "code": cfg["coder_model"]}.get(val, val)
             save_config(cfg)
-            print(f"{GRAY}heavy model -> {cfg['heavy_model']}{RESET}")
+            print(f"{GRAY}chat model -> {cfg['chat_model']}{RESET}")
             continue
         reply = agent_loop(cfg, line, tools, args.yes)
         print(f"{CYAN}JARVIS-X:{RESET} {reply}\n")

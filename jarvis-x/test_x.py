@@ -37,13 +37,13 @@ def main():
     time.sleep(0.3)
 
     print("[1] model routing")
-    cfg = {"routing": "auto", "fast_model": "qwen3.5:2b", "heavy_model": "heavy:27b"}
-    check("short chat -> fast model", x.pick_model(cfg, "geia sou ti kaneis") == "qwen3.5:2b")
-    check("scan keyword -> heavy model", x.pick_model(cfg, "scan 127.0.0.1 for open ports") == "heavy:27b")
-    check("code keyword -> heavy model", x.pick_model(cfg, "write a python script") == "heavy:27b")
-    check("long query -> heavy model", x.pick_model(cfg, "x" * 120) == "heavy:27b")
+    cfg = {"routing": "auto", "chat_model": "uncensored:27b", "coder_model": "qwen3-coder:latest"}
+    check("short chat -> uncensored model", x.pick_model(cfg, "geia sou ti kaneis") == "uncensored:27b")
+    check("scan keyword -> coder model", x.pick_model(cfg, "scan 127.0.0.1 for open ports") == "qwen3-coder:latest")
+    check("code keyword -> coder model", x.pick_model(cfg, "write a python script") == "qwen3-coder:latest")
+    check("long query -> coder model", x.pick_model(cfg, "x" * 120) == "qwen3-coder:latest")
     off = dict(cfg, routing="off")
-    check("routing off -> always heavy", x.pick_model(off, "hi") == "heavy:27b")
+    check("routing off -> always coder", x.pick_model(off, "hi") == "qwen3-coder:latest")
 
     print("[2] tool guards")
     out = x.tool_install_tool({"package": "evil; rm -rf /"}, cfg, True)
@@ -76,7 +76,7 @@ def main():
 
     print("[4c] agent team (in-process vs mock ollama)")
     team_cfg = dict(cfg, ollama_url=f"http://127.0.0.1:{PORT}",
-                    heavy_model="mock-model:latest", fast_model="mock-model:latest",
+                    chat_model="mock-model:latest", coder_model="mock-model:latest",
                     max_turns=6, shell_timeout=30, request_timeout=60)
     out = x.run_team(team_cfg, {"objective": "test mission"}, tools, True)
     check("team runs roles", "### recon specialist" in out and "### reporter specialist" in out)
@@ -88,8 +88,8 @@ def main():
         cfgdir = Path(tmp) / "config"
         cfgdir.mkdir()
         (cfgdir / "config.json").write_text(json.dumps({
-            "fast_model": "mock-model:latest",
-            "heavy_model": "mock-model:latest",
+            "chat_model": "mock-model:latest",
+            "coder_model": "mock-model:latest",
             "ollama_url": f"http://127.0.0.1:{PORT}",
             "authorized_at": "2026-01-01T00:00:00+00:00",
         }))

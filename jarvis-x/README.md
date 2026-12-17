@@ -26,11 +26,11 @@ source ~/.bashrc
 jarvis-x doctor
 ```
 
-Make sure the two models exist:
+Make sure the two models exist (these are the ONLY two it uses):
 
 ```bash
-ollama pull qwen3.5:2b                                 # fast brain (1.8 GB)
-ollama pull orcarouter/Qwen3.8-27B-Uncensored:latest   # heavy brain (17 GB)
+ollama pull orcarouter/Qwen3.8-27B-Uncensored:latest   # chat & voice brain
+ollama pull qwen3-coder:latest                          # code & hacking brain
 ```
 
 ## Use

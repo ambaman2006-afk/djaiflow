@@ -103,9 +103,9 @@ LAUNCHER
     cat > "$HOME/.local/share/applications/jarvis-x.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Jarvis-X Studio
-Comment=Voice AI hacking & coding workstation
-Exec=$BIN/jarvis-x-gui
+Name=Jarvis Studio
+Comment=OpenJarvis — voice AI hacking & coding workstation
+Exec=$BIN/jarvis-gui
 Icon=audio-input-microphone
 Categories=Network;Utility;AudioVideo;
 Terminal=false
@@ -130,11 +130,19 @@ cat > "$BIN/jarvis-voice" <<LAUNCHER
 exec python3 "$APP_DIR/x.py" voice "\$@"
 LAUNCHER
 chmod +x "$BIN/jarvis-voice"
+if [ -f "$APP_DIR/gui.py" ]; then
+    cat > "$BIN/jarvis-gui" <<LAUNCHER
+#!/usr/bin/env bash
+exec python3 "$APP_DIR/gui.py" "\$@"
+LAUNCHER
+    chmod +x "$BIN/jarvis-gui"
+fi
 if sudo -n ln -sf "$BIN/jarvis-x" /usr/local/bin/jarvis-x 2>/dev/null; then
     sudo -n ln -sf "$BIN/jarvis-x" /usr/local/bin/jarvis 2>/dev/null || true
     sudo -n ln -sf "$BIN/jarvis-voice" /usr/local/bin/jarvis-voice 2>/dev/null || true
+    [ -f "$BIN/jarvis-gui" ] && sudo -n ln -sf "$BIN/jarvis-gui" /usr/local/bin/jarvis-gui 2>/dev/null || true
     [ -f "$BIN/jarvis-x-gui" ] && sudo -n ln -sf "$BIN/jarvis-x-gui" /usr/local/bin/jarvis-x-gui 2>/dev/null || true
-    echo "      commands installed system-wide (jarvis, jarvis-voice, jarvis-x, jarvis-x-gui work everywhere)"
+    echo "      commands installed system-wide (jarvis, jarvis-voice, jarvis-gui, jarvis-x, jarvis-x-gui)"
 else
     echo "      note: open a NEW terminal or run 'source ~/.bashrc' before jarvis"
 fi
@@ -151,6 +159,6 @@ else
 fi
 
 echo
-echo "Jarvis-X installed. Two ways to use it:"
-echo "  GUI (parathyro):     jarvis-x-gui     (i 'Jarvis-X Studio' sto menou efarmogon)"
-echo "  Terminal:            jarvis voice | chat | ask | doctor"
+echo "Jarvis 3.0 (OpenJarvis) installed. Two ways to use it:"
+echo "  GUI (parathyro):     jarvis-gui   (i 'Jarvis Studio' sto menou efarmogon)"
+echo "  Terminal:            jarvis voice | chat | ask | tor | doctor | update"

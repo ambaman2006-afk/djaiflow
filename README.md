@@ -13,13 +13,20 @@ install cannot break.
 
 ## What it does
 
-- **Chat** with your local models (`jarvis chat`)
-- **Agent mode**: the model can run shell commands, read/write files, and use skills —
-  each action shown to you for approval (or auto-approved with `--yes`)
-- **Skills/plugins**: drop a `.py` file into `plugins/` and the agent can use it
+- **Chat** with your local models (`jarvis chat`) — exactly two: the
+  uncensored 27B for conversation, qwen3-coder for code/hacking work
+- **Voice**: `jarvis voice` — offline Greek STT + natural Piper TTS, work
+  queue so nothing you say is lost while the model thinks
+- **Agent mode**: the model can run shell commands, read/write files, and use
+  skills — shown for approval (or auto-approved with `--yes` / in voice mode)
+- **Cybersecurity skills built in** (15 tools): nmap, http headers, system
+  info, Kali command cheat-sheet, tool catalog (37 hacking tools, one-command
+  install), curated GitHub arsenal, **Tor toolkit** (install/launch/status/
+  anonymity check), **passive recon** (whois/DNS/reverse — OSINT, no packets
+  to the target), agent team (recon/web/creds/coder/reporter), self-improvement
 - **Session log**: every command and file write is recorded to
-  `~/.local/share/jarvis-kali/session.log`
-- **Health check**: `jarvis doctor`
+  `~/.local/share/jarvis-x/session.log`
+- **Health check**: `jarvis doctor` — and `jarvis update` self-updates the app
 
 ## Safety model
 

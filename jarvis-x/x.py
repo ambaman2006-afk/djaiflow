@@ -41,7 +41,6 @@ VOICE_MODEL_DIR = APP_HOME / "vosk-model"
 DEFAULT_CONFIG = {
     "chat_model": "orcarouter/Qwen3.8-27B-Uncensored:latest",
     "coder_model": "qwen3-coder:latest",
-    "turbo_model": "qwen3.5:2b",
     "stt_engine": "vosk",
     "stt_whisper_model": "base",
     "ollama_url": "http://localhost:11434",
@@ -119,9 +118,11 @@ OLD_CONFIG_FILE = Path.home() / ".config" / "jarvis-kali" / "config.json"
 
 def load_config():
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    migrated = False
     if not CONFIG_FILE.exists() and OLD_CONFIG_FILE.exists():
         try:
             CONFIG_FILE.write_text(OLD_CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
+            migrated = True
         except OSError:
             pass
     cfg = {}
@@ -132,6 +133,13 @@ def load_config():
             cfg = {}
     merged = dict(DEFAULT_CONFIG)
     merged.update({k: v for k, v in cfg.items() if v is not None})
+    for stale in ("turbo_model", "fast_model", "heavy_model"):
+        merged.pop(stale, None)
+    if migrated:
+        try:
+            save_config(merged)
+        except OSError:
+            pass
     return merged
 
 
@@ -186,7 +194,7 @@ def with_available(cfg):
 def _fallback_model(cfg, missing):
     """Best model that actually exists, when the chosen one 404s."""
     avail = cfg.get("_avail") or []
-    for name in (cfg.get("chat_model"), cfg.get("coder_model"), cfg.get("turbo_model")):
+    for name in (cfg.get("chat_model"), cfg.get("coder_model")):
         if name and name != missing and name in avail:
             return name
     for name in avail:
@@ -203,14 +211,11 @@ def pick_model(cfg, query):
 
     chat = cfg.get("chat_model")
     coder = cfg.get("coder_model")
-    turbo = cfg.get("turbo_model")
     if cfg.get("routing") == "off":
         return coder if have(coder) else chat
     if HEAVY_HINTS.search(query) or len(query) > 90:
         return coder if have(coder) else chat
-    if turbo and have(turbo):
-        return turbo
-    return chat
+    return chat if have(chat) else coder
 
 
 def quick_answer(query, cfg=None):
@@ -595,7 +600,7 @@ def agent_loop(cfg, query, tools, auto_yes, model=None):
         {"role": "user", "content": query},
     ]
     for _ in range(int(cfg["max_turns"])):
-        spinner = Spinner(f"Jarvis-X thinking [{model}]")
+        spinner = Spinner(f"Jarvis thinking [{model}]")
         spinner.start()
         try:
             reply = ollama_chat(cfg, messages, model)
@@ -1009,13 +1014,17 @@ def cmd_voice(cfg, args, tools):
 
 def cmd_doctor(cfg, _args):
     ok = True
+    warns = []
 
-    def check(label, passed, hint=""):
+    def check(label, passed, hint="", warn_only=False):
         nonlocal ok
-        mark = f"{GREEN}✓{RESET}" if passed else f"{RED}✗{RESET}"
+        mark = f"{GREEN}✓{RESET}" if passed else ("{0}{1}".format(YELLOW, "!") if warn_only else f"{RED}✗{RESET}")
         print(f"  {mark} {label}" + (f"{GRAY} — {hint}{RESET}" if hint and not passed else ""))
         if not passed:
-            ok = False
+            if warn_only:
+                warns.append(label)
+            else:
+                ok = False
 
     print(f"{BOLD}jarvis-x doctor{RESET}")
     check("python3 >= 3.9", sys.version_info >= (3, 9))
@@ -1031,11 +1040,13 @@ def cmd_doctor(cfg, _args):
     check(f"tools loaded ({len(tools)})", not errors)
     for err in errors:
         print(f"    {RED}{err}{RESET}")
-    check("voice model installed", VOICE_MODEL_DIR.is_dir(), "bash install-x.sh")
+    check("voice model installed", VOICE_MODEL_DIR.is_dir(), "bash install-x.sh", warn_only=True)
     check("microphone visible", bool(subprocess.run("arecord -l 2>/dev/null", shell=True,
-          capture_output=True, text=True).stdout.strip()), "plug a mic / VM audio passthrough")
+          capture_output=True, text=True).stdout.strip()), "plug a mic / VM audio passthrough", warn_only=True)
     check("authorization recorded", bool(cfg.get("authorized_at")), "run any command once and confirm")
     print(f"\n  {'All good.' if ok else f'{RED}Fix the ✗ items above.{RESET}'}")
+    if warns:
+        print(f"  {GRAY}(warnings — voice-only, the rest works: {'; '.join(warns)}){RESET}")
     return 0 if ok else 1
 
 
@@ -1047,8 +1058,7 @@ def cmd_models(cfg, _args):
         return 1
     print(f"{BOLD}Ollama models:{RESET}")
     for m in models:
-        mark = f"{GREEN}*{RESET}" if m in (cfg.get("chat_model"), cfg.get("coder_model"),
-                                           cfg.get("turbo_model")) else " "
+        mark = f"{GREEN}*{RESET}" if m in (cfg.get("chat_model"), cfg.get("coder_model")) else " "
         print(f"  {mark} {m}")
     print(f"{GRAY}(* = used by Jarvis. Set: jarvis model <name>){RESET}")
     return 0
@@ -1168,7 +1178,7 @@ def cmd_skill_install(cfg, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="jarvis-x", description="Jarvis-X — voice hacking & coding agent")
-    parser.add_argument("--version", action="version", version="Jarvis 2.0 (unified engine)")
+    parser.add_argument("--version", action="version", version="Jarvis 3.0 (OpenJarvis unified engine)")
     sub = parser.add_subparsers(dest="command")
 
     p_ask = sub.add_parser("ask", help="one task")

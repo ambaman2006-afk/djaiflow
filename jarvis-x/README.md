@@ -62,8 +62,9 @@ still lands in the session log. Say `τέλος` to quit.
   `"tts_engine": "espeak"` in `~/.config/jarvis-x/config.json` to force the old voice.
 - **Instant answers** — time, date, IP, RAM, battery, uptime bypass the model
   completely and answer in under a second.
-- **Smart routing** — `pick_model()` sends quick chat to the turbo model and
-  heavy code/scan/exploit work to the 27B / coder models.
+- **Smart routing** — `pick_model()` uses exactly your two models: the
+  uncensored 27B for chat, qwen3-coder for code/scan/exploit work. No third
+  model exists in the code — the old "fast model" is fully removed.
 - **Work queue** — while the heavy model thinks, the mic keeps listening.
   Anything you say is written to
   `~/.local/share/jarvis-x/voice-transcript.log` (timestamped, never lost) and

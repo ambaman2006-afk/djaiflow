@@ -54,7 +54,7 @@ def rms_from(data):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("JARVIS-X STUDIO")
+        root.title("JARVIS STUDIO — OpenJarvis 3.0")
         root.geometry("780x640")
         root.configure(bg=DARK)
 
@@ -81,7 +81,7 @@ class App:
     def _build_header(self):
         top = tk.Frame(self.root, bg=DARK)
         top.pack(fill="x", padx=14, pady=(12, 4))
-        tk.Label(top, text="JARVIS-X", font=("DejaVu Sans", 20, "bold"),
+        tk.Label(top, text="JARVIS", font=("DejaVu Sans", 20, "bold"),
                  fg=PINK, bg=DARK).pack(side="left")
         self.status = tk.Label(top, text="● initializing…", font=("DejaVu Sans", 10),
                                fg=GRAY, bg=DARK)

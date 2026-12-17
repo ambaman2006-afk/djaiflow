@@ -82,6 +82,20 @@ jarvis ask -m qwen3-coder:latest "write a reverse string function in C"
 | `http_headers` | fetch a URL, report status + headers + first 2 KB of body |
 | `sys_info` | OS/kernel/CPU/RAM/disk/network snapshot |
 
+## Voice — talk to Jarvis (mic in, spoken answers out)
+
+```bash
+bash install-voice.sh        # Greek voice model (41 MB); use "en" for English
+jarvis-voice                 # start talking
+```
+
+- Speak when you see `LISTENING` — speech recognition is fully offline (Vosk).
+- Jarvis executes your request through the same agent (tools, skills, shell —
+  auto-approved in voice mode, everything logged) and **answers out loud**.
+- Say `τέλος` (or `exit`) to quit.
+- Microphone not detected? Run `arecord -l` — if empty, no mic is visible to
+  Linux (in a VM: enable host microphone passthrough first).
+
 ## Writing your own skill
 
 Run `jarvis skill-new recon_tool`, edit `plugins/recon_tool.py`:

@@ -10,7 +10,7 @@ Web UI, πολλαπλά agents, terminal sandbox, φωνή, και **όλα τ�
 | --- | --- |
 | **Default preset** | `orcarouter/Qwen3.8-27B-Uncensored` — το μεγάλο brain |
 | **Jarvis Coder preset** | `qwen3-coder` — για κώδικα και hacking εργασίες |
-| **Jarvis Fast preset** | `qwen3:1.7b` — το γρήγορο, για μικρές ερωτήσεις |
+| **Jarvis Fast preset** | `llama3.2:3b` — το γρήγορο, για μικρές ερωτήσεις |
 | **embedding** | `nomic-embed-text` (μνήμη Agent Zero, τοπικά) |
 | **Whisper STT** | Φωνή→κείμενο, ρυθμισμένο σε ελληνικά (`el`) |
 | **jarvis_hax plugin** | Tor (start/stop/new ip), passive recon (WHOIS/DNS), HTTP recon, Kali cheatsheet |

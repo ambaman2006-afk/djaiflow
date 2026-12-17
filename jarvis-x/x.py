@@ -1084,6 +1084,24 @@ def cmd_model(cfg, args, _tools):
     return 0
 
 
+def cmd_gui(_cfg, _args):
+    gui = Path(__file__).resolve().parent / "gui.py"
+    if not gui.is_file():
+        print(f"{RED}GUI missing — reinstall: bash install.sh{RESET}")
+        return 1
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        print(f"{RED}Δεν βλέπω γραφικό περιβάλλον (DISPLAY).{RESET}")
+        print("Άνοιξε το terminal ΜΕΣΑ στο Kali (όχι SSH) και ξανατρέξε: jarvis gui")
+        return 1
+    print(f"{GRAY}Jarvis Studio ανοίγει... (κλείνει όταν κλείσεις το παράθυρο){RESET}")
+    proc = subprocess.Popen([sys.executable, str(gui)])
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        return 0
+
+
 def cmd_update(cfg, _args):
     tools, errors = load_plugins()
     if errors:
@@ -1208,6 +1226,7 @@ def main(argv=None):
     p_auth.add_argument("--assume-authorized", action="store_true")
 
     sub.add_parser("update", help="update Jarvis from GitHub and hot-install it")
+    sub.add_parser("gui", help="open the Jarvis Studio window")
 
     args = parser.parse_args(argv)
     if getattr(args, "yes", False):
@@ -1249,6 +1268,8 @@ def main(argv=None):
         return cmd_authorize(cfg, args)
     if args.command == "update":
         return cmd_update(cfg, args)
+    if args.command == "gui":
+        return cmd_gui(cfg, args)
     return 0
 
 

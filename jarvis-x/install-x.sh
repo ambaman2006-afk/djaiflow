@@ -10,7 +10,8 @@ command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 required"; exit 1; 
 
 echo "[1/5] system packages"
 sudo apt-get update -qq
-sudo apt-get install -y -qq espeak-ng alsa-utils python3-pip unzip curl git >/dev/null
+sudo apt-get install -y -qq espeak-ng alsa-utils python3-pip python3-tk pulseaudio pavucontrol unzip curl git >/dev/null
+pulseaudio --start 2>/dev/null || true
 
 echo "[2/5] offline speech recognition (vosk)"
 pip3 install --break-system-packages -q vosk 2>/dev/null || pip3 install -q vosk
@@ -29,6 +30,7 @@ fi
 
 echo "[4/5] app files"
 cp "$SRC/x.py" "$APP_DIR/x.py"
+[ -f "$SRC/gui.py" ] && cp "$SRC/gui.py" "$APP_DIR/gui.py"
 rm -rf "$APP_DIR/plugins"
 cp -r "$SRC/plugins" "$APP_DIR/" 2>/dev/null || true
 cat > "$BIN/jarvis-x" <<LAUNCHER
@@ -36,7 +38,26 @@ cat > "$BIN/jarvis-x" <<LAUNCHER
 exec python3 "$APP_DIR/x.py" "\$@"
 LAUNCHER
 chmod +x "$BIN/jarvis-x"
+if [ -f "$APP_DIR/gui.py" ]; then
+    cat > "$BIN/jarvis-x-gui" <<LAUNCHER
+#!/usr/bin/env bash
+exec python3 "$APP_DIR/gui.py" "\$@"
+LAUNCHER
+    chmod +x "$BIN/jarvis-x-gui"
+    mkdir -p "$HOME/.local/share/applications"
+    cat > "$HOME/.local/share/applications/jarvis-x.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Jarvis-X Studio
+Comment=Voice AI hacking & coding workstation
+Exec=$BIN/jarvis-x-gui
+Icon=audio-input-microphone
+Categories=Network;Utility;AudioVideo;
+Terminal=false
+DESKTOP
+fi
 python3 -m py_compile "$APP_DIR/x.py" "$APP_DIR"/plugins/*.py 2>/dev/null || true
+[ -f "$APP_DIR/gui.py" ] && python3 -m py_compile "$APP_DIR/gui.py" 2>/dev/null || true
 
 case ":$PATH:" in
     *":$BIN:"*) ;;
@@ -53,7 +74,6 @@ else
 fi
 
 echo
-echo "Jarvis-X installed. Commands:"
-echo "  jarvis-x doctor    health check"
-echo "  jarvis-x chat      text mode with tools"
-echo "  jarvis-x voice     TALK to it (mic + speakers)"
+echo "Jarvis-X installed. Two ways to use it:"
+echo "  GUI (parathyro):     jarvis-x-gui     (i 'Jarvis-X Studio' sto menou efarmogon)"
+echo "  Terminal:            jarvis-x chat | voice | ask | doctor"

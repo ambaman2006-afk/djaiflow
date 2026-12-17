@@ -59,6 +59,7 @@ class App:
         root.configure(bg=DARK)
 
         self.cfg = x.load_config()
+        x.with_available(self.cfg)
         self.tools, self.plugin_errors = x.load_plugins()
         self.q = queue.Queue()
         self.listening = False
@@ -177,6 +178,9 @@ class App:
         threading.Thread(target=self._listen_thread, daemon=True).start()
 
     def _listen_thread(self):
+        if self.cfg.get("stt_engine", "vosk") == "whisper":
+            self._listen_thread_whisper()
+            return
         try:
             from vosk import Model, KaldiRecognizer, SetLogLevel
             SetLogLevel(-1)
@@ -224,6 +228,31 @@ class App:
         self.q.put(("partial", ""))
         if final:
             self.q.put(("submit", final))
+        else:
+            self.q.put(("idle", ""))
+
+    def _listen_thread_whisper(self):
+        wav = VOICE_MODEL_DIR.parent / "gui-tmp.wav"
+        try:
+            spoke = x.record_utterance(
+                str(wav),
+                on_level=lambda lvl: self.q.put(("level", lvl)))
+        except OSError as exc:
+            self.q.put(("error", f"mic: {exc}"))
+            self.q.put(("idle", ""))
+            return
+        if not spoke:
+            self.q.put(("partial", ""))
+            self.q.put(("idle", ""))
+            return
+        text, err = x.stt_transcribe(str(wav), self.cfg)
+        self.q.put(("partial", ""))
+        if err:
+            self.q.put(("error", f"whisper: {err}"))
+            self.q.put(("idle", ""))
+            return
+        if text:
+            self.q.put(("submit", text))
         else:
             self.q.put(("idle", ""))
 

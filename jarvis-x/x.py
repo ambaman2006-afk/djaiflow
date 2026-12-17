@@ -901,13 +901,15 @@ def cmd_voice(cfg, args, tools):
     lang = cfg.get("voice_lang", "el")
     print(f"{GRAY}Έλεγχος μικροφώνου (1s)...{RESET}")
     level = mic_level()
+    mic_threshold = 110
     if level == -1:
         print(f"{YELLOW}! Το mic υπάρχει αλλά δεν μπόρεσα να ηχογραφήσω (alsa/pulseaudio).{RESET}")
     elif level < 15:
         print(f"{YELLOW}! Το mic υπάρχει αλλά η ένταση είναι σχεδόν μηδέν (level={level:.0f}).")
         print("  Έλεγξε: pavucontrol -> Input Devices -> unmute + ανέβα volume.{RESET}")
     else:
-        print(f"{GREEN}✓ Mic ζωντανό (level={level:.0f}).{RESET}")
+        mic_threshold = max(70, int(level * 3))
+        print(f"{GREEN}✓ Mic ζωντανό (level={level:.0f}, threshold={mic_threshold}).{RESET}")
     transcript = APP_HOME / "voice-transcript.log"
     transcript.parent.mkdir(parents=True, exist_ok=True)
     print(f"{BOLD}===== JARVIS-X VOICE ONLINE — LIVE ====={RESET}")
@@ -947,7 +949,7 @@ def cmd_voice(cfg, args, tools):
         print(f"{YELLOW}🎙  ΜΙΛΑ ΕΛΕΥΘΕΡΑ...{RESET}", flush=True)
         try:
             spoke = record_utterance(
-                str(tmp_wav),
+                str(tmp_wav), threshold=mic_threshold,
                 on_level=lambda lvl: sys.stderr.write(
                     f"\r🎙 {'█' * min(30, int(lvl / 25)):<30}"))
         except OSError as exc:
@@ -1072,6 +1074,19 @@ def cmd_model(cfg, args, _tools):
     return 0
 
 
+def cmd_update(cfg, _args):
+    tools, errors = load_plugins()
+    if errors:
+        print(f"{GRAY}(plugin warnings: {len(errors)}){RESET}")
+    tool = tools.get("self_improve")
+    if tool is None:
+        print(f"{RED}self_improve plugin missing — reinstall: bash install.sh{RESET}")
+        return 1
+    print(f"{BOLD}Jarvis self-update{RESET}")
+    print(tool["run"]({"action": "update"}, cfg, True))
+    return 0
+
+
 def cmd_authorize(cfg, args):
     if not auth_gate(cfg, args.assume_authorized):
         return 1
@@ -1182,6 +1197,8 @@ def main(argv=None):
     p_auth.add_argument("-y", "--yes", action="store_true")
     p_auth.add_argument("--assume-authorized", action="store_true")
 
+    sub.add_parser("update", help="update Jarvis from GitHub and hot-install it")
+
     args = parser.parse_args(argv)
     if getattr(args, "yes", False):
         args.assume_authorized = True
@@ -1220,6 +1237,8 @@ def main(argv=None):
         return cmd_model(cfg, args, tools)
     if args.command == "authorize":
         return cmd_authorize(cfg, args)
+    if args.command == "update":
+        return cmd_update(cfg, args)
     return 0
 
 

@@ -38,11 +38,17 @@ ollama pull qwen3-coder:latest                          # code & hacking brain
 ## Use
 
 ```bash
-jarvis-x voice     # TALK — mic in, spoken answers, tools run automatically
-jarvis-x chat      # text mode
-jarvis-x ask "install nikto and scan 127.0.0.1" -y
-jarvis-x tools     # list skills
+jarvis voice       # TALK — mic in, spoken answers, tools run automatically
+jarvis chat        # text mode
+jarvis ask "install nikto and scan 127.0.0.1" -y
+jarvis tools       # list skills
+jarvis update      # self-update from GitHub, compile-check, hot-install
+jarvis doctor      # health check
 ```
+
+All commands also work as `jarvis-x ...` and `jarvis-voice` (same engine).
+The mic threshold auto-calibrates to your room's ambient noise at startup,
+and the GUI supports both vosk and whisper STT engines.
 
 Voice mode executes agent actions **auto-approved** (hands-free) — everything
 still lands in the session log. Say `τέλος` to quit.

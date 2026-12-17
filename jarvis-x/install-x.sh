@@ -6,6 +6,25 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="${HOME}/.local/share/jarvis-x"
 BIN="${HOME}/.local/bin"
 
+if [ "${1:-}" = "whisper" ]; then
+    echo "[whisper] installing faster-whisper (better accuracy, slightly slower)"
+    pip3 install --break-system-packages -q faster-whisper 2>/dev/null || pip3 install -q faster-whisper
+    CFG="${HOME}/.config/jarvis-x/config.json"
+    mkdir -p "$(dirname "$CFG")"
+    python3 - "$CFG" <<'PYCFG'
+import json, sys
+from pathlib import Path
+cfg_file = Path(sys.argv[1])
+cfg = json.loads(cfg_file.read_text()) if cfg_file.exists() else {}
+cfg["stt_engine"] = "whisper"
+cfg.setdefault("stt_whisper_model", "base")
+cfg_file.write_text(json.dumps(cfg, indent=2))
+print("  stt_engine set to whisper in", cfg_file)
+PYCFG
+    echo "[whisper] done. Run: jarvis-x voice"
+    exit 0
+fi
+
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 required"; exit 1; }
 
 echo "[1/5] system packages"

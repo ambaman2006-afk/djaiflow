@@ -44,3 +44,22 @@ jarvis-x tools     # list skills
 
 Voice mode executes agent actions **auto-approved** (hands-free) — everything
 still lands in the session log. Say `τέλος` to quit.
+
+## Voice: how it stays fast and never loses a word
+
+- **VAD listening** — it records while you speak and stops 1.2s after you go
+  quiet, with a live level meter. No fixed recording windows.
+- **Instant answers** — time, date, IP, RAM, battery, uptime bypass the model
+  completely and answer in under a second.
+- **Smart routing** — `pick_model()` sends quick chat to the turbo model and
+  heavy code/scan/exploit work to the 27B / coder models.
+- **Work queue** — while the heavy model thinks, the mic keeps listening.
+  Anything you say is written to
+  `~/.local/share/jarvis-x/voice-transcript.log` (timestamped, never lost) and
+  queued; each task is answered as soon as it is ready.
+- **Two STT engines** — default `vosk` (offline, instant) or `whisper`
+  (higher accuracy). Switch with:
+
+```bash
+bash install-x.sh whisper   # installs faster-whisper and switches config
+```

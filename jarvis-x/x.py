@@ -20,12 +20,14 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+import wave
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -39,6 +41,9 @@ VOICE_MODEL_DIR = APP_HOME / "vosk-model"
 DEFAULT_CONFIG = {
     "chat_model": "orcarouter/Qwen3.8-27B-Uncensored:latest",
     "coder_model": "qwen3-coder:latest",
+    "turbo_model": "qwen3.5:2b",
+    "stt_engine": "vosk",
+    "stt_whisper_model": "base",
     "ollama_url": "http://localhost:11434",
     "routing": "auto",
     "max_turns": 12,
@@ -123,7 +128,8 @@ def load_config():
 
 def save_config(cfg):
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    persist = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    CONFIG_FILE.write_text(json.dumps(persist, indent=2) + "\n", encoding="utf-8")
 
 
 def log_session(entry):
@@ -159,12 +165,71 @@ def ollama_chat(cfg, messages, model):
     return http_json(url, payload, timeout=int(cfg["request_timeout"]))["message"]["content"]
 
 
+def with_available(cfg):
+    """Fetch the model list once per session so routing can avoid 404s."""
+    try:
+        cfg["_avail"] = ollama_models(cfg)
+    except Exception:  # noqa: BLE001
+        cfg["_avail"] = None
+    return cfg
+
+
 def pick_model(cfg, query):
-    if cfg.get("routing") != "auto":
-        return cfg.get("coder_model") or cfg.get("chat_model")
+    avail = cfg.get("_avail")
+
+    def have(name):
+        return avail is None or name in avail
+
+    chat = cfg.get("chat_model")
+    coder = cfg.get("coder_model")
+    turbo = cfg.get("turbo_model")
+    if cfg.get("routing") == "off":
+        return coder if have(coder) else chat
     if HEAVY_HINTS.search(query) or len(query) > 90:
-        return cfg.get("coder_model") or cfg.get("chat_model")
-    return cfg.get("chat_model") or cfg.get("coder_model")
+        return coder if have(coder) else chat
+    if turbo and have(turbo):
+        return turbo
+    return chat
+
+
+def quick_answer(query, cfg=None):
+    """Instant local answers for common questions — no model round-trip.
+    Returns None when the query needs the agent."""
+    q = query.lower().strip()
+    if len(q) > 60 or HEAVY_HINTS.search(q):
+        return None
+
+    def has(*words):
+        return any(w in q for w in words)
+
+    now = time.localtime()
+    if has("τι ώρα", "τι ωρα", "what time", "η ώρα"):
+        return time.strftime("Είναι %H:%M.")
+    if has("ημερομην", "what date", "σήμερα ποια", "ποια μερα"):
+        days_el = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"]
+        return f"Σήμερα είναι {days_el[now.tm_wday]} {now.tm_mday:02d}/{now.tm_mon:02d}/{now.tm_year}."
+    if re.search(r"\bip\b|διεύθυνσ|address", q) and has("μου", "my", "έχω", "εχει", "εχω", "το"):
+        out = subprocess.run("hostname -I 2>/dev/null", shell=True,
+                             capture_output=True, text=True).stdout.split()
+        if out:
+            return f"Η IP σου είναι {out[0]}."
+        return "Δεν βρήκα διεύθυνση IP."
+    if has("μνημη", "μνήμη", "ram", "μνήμης"):
+        out = subprocess.run("free -h | awk 'NR==2{print $2, $7}'", shell=True,
+                             capture_output=True, text=True).stdout.split()
+        if len(out) == 2:
+            return f"Μνήμη: {out[0]} συνολικά, {out[1]} διαθέσιμα."
+    if has("μπαταρ", "battery"):
+        cap = Path("/sys/class/power_supply/BAT0/capacity")
+        if cap.is_file():
+            return f"Μπαταρία στο {cap.read_text().strip()} τοις εκατό."
+        return "Δεν εντόπισα μπαταρία — φαίνεται πως είσαι σε σταθερό τροφοδοτικό."
+    if has("uptime", "πόσο ανοιχτ", "ποσο ανοιχτ"):
+        out = subprocess.run("uptime -p 2>/dev/null", shell=True,
+                             capture_output=True, text=True).stdout.strip()
+        if out:
+            return out.capitalize() + "."
+    return None
 
 
 # ---------------------------------------------------------------- spinner
@@ -634,12 +699,103 @@ def listen_utterance(vmodel, silence_timeout=20):
 EXIT_WORDS = {"exit", "quit", "bye", "stop", "τελος", "τέλος", "σταματα", "σταμάτα", "αντιο", "αντίο"}
 
 
+def _rms(data):
+    if len(data) < 3200:
+        return 0.0
+    n = len(data) // 2
+    samples = struct.unpack(f"<{n}h", data[:n * 2])
+    return (sum(s * s for s in samples) / n) ** 0.5
+
+
+def record_utterance(wav_path, silence_timeout=20, max_len=30, threshold=110, on_level=None):
+    """Record from the mic with voice-activity detection: captures while the
+    user speaks, stops 1.2s after they go quiet. Returns True if speech was
+    captured (and writes a 16kHz mono WAV), False if the mic stayed silent."""
+    proc = subprocess.Popen(
+        ["arecord", "-q", "-r", "16000", "-c", "1", "-f", "S16_LE", "-t", "raw"],
+        stdout=subprocess.PIPE)
+    frames = []
+    speech = False
+    start = time.monotonic()
+    last_sound = start
+    try:
+        while True:
+            data = proc.stdout.read(3200)
+            if not data:
+                break
+            level = _rms(data)
+            if on_level:
+                on_level(level)
+            now = time.monotonic()
+            if level > threshold:
+                speech = True
+                last_sound = now
+            if speech:
+                frames.append(data)
+                if now - last_sound > 1.2:
+                    break
+                if now - start > max_len:
+                    break
+            elif now - start > silence_timeout:
+                break
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    if not frames:
+        return False
+    wav_path = Path(wav_path)
+    wav_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"".join(frames))
+    return True
+
+
+def stt_transcribe(wav_path, cfg, vmodel=None):
+    """Transcribe a WAV with the configured engine. Returns (text, error)."""
+    engine = cfg.get("stt_engine", "vosk")
+    try:
+        if engine == "whisper":
+            from faster_whisper import WhisperModel
+            model = WhisperModel(cfg.get("stt_whisper_model", "base"),
+                                 device="cpu", compute_type="int8")
+            segments, _ = model.transcribe(wav_path)
+            return " ".join(seg.text for seg in segments).strip(), None
+        if vmodel is None:
+            return "", "vosk model not loaded"
+        from vosk import KaldiRecognizer
+        rec = KaldiRecognizer(vmodel, 16000)
+        rec.SetWords(False)
+        text = ""
+        with wave.open(str(wav_path), "rb") as wf:
+            while True:
+                data = wf.readframes(2000)
+                if not data:
+                    break
+                if rec.AcceptWaveform(data):
+                    piece = json.loads(rec.Result()).get("text", "")
+                    if piece:
+                        text = piece
+        text = json.loads(rec.FinalResult()).get("text", "") or text
+        return text.strip(), None
+    except Exception as exc:  # noqa: BLE001
+        return "", str(exc)
+
+
 def cmd_voice(cfg, args, tools):
     if not auth_gate(cfg, args.assume_authorized):
         return 1
-    if not VOICE_MODEL_DIR.is_dir():
-        print(f"{RED}Voice model missing — run: bash install-x.sh{RESET}")
-        return 1
+    engine = cfg.get("stt_engine", "vosk")
+    if engine == "whisper":
+        if importlib.util.find_spec("faster_whisper") is None:
+            print(f"{RED}stt_engine=whisper αλλά το faster-whisper δεν είναι εγκατεστημένο.{RESET}")
+            print("Εγκατάσταση: bash install-x.sh whisper")
+            return 1
     if not mic_visible():
         print(f"{RED}ΔΕΝ βλέπω μικρόφωνο στο Kali (arecord -l είναι κενό).{RESET}")
         print("Bare metal: σύνδεσε ένα. Σε VM:")
@@ -647,9 +803,14 @@ def cmd_voice(cfg, args, tools):
         print("              μετά στο Kali: sudo apt install -y pulseaudio && pulseaudio --start")
         print("  VMware: VM Settings -> Sound Card -> Connect + pick host microphone")
         return 1
-    from vosk import Model, SetLogLevel
-    SetLogLevel(-1)
-    vmodel = Model(str(VOICE_MODEL_DIR))
+    vmodel = None
+    if engine == "vosk":
+        if not VOICE_MODEL_DIR.is_dir():
+            print(f"{RED}Voice model missing — run: bash install-x.sh{RESET}")
+            return 1
+        from vosk import Model, SetLogLevel
+        SetLogLevel(-1)
+        vmodel = Model(str(VOICE_MODEL_DIR))
     lang = cfg.get("voice_lang", "el")
     print(f"{GRAY}Έλεγχος μικροφώνου (1s)...{RESET}")
     level = mic_level()
@@ -660,35 +821,97 @@ def cmd_voice(cfg, args, tools):
         print("  Έλεγξε: pavucontrol -> Input Devices -> unmute + ανέβα volume.{RESET}")
     else:
         print(f"{GREEN}✓ Mic ζωντανό (level={level:.0f}).{RESET}")
+    transcript = APP_HOME / "voice-transcript.log"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
     print(f"{BOLD}===== JARVIS-X VOICE ONLINE — LIVE ====={RESET}")
-    print(f"{GRAY}Μίλα ελεύθερα — θα δεις ζωντανά τι ακούει. Παύση 1.2s = τέλος πρότασης.")
-    print(f"Πες 'τέλος' για έξοδο. Εντολές τρέχουν αυτόματα, όλα καταγράφονται.{RESET}\n")
+    print(f"{GRAY}Μίλα ελεύθερα — παύση 1.2s = τέλος πρότασης. Πες 'τέλος' για έξοδο.")
+    print(f"Ό,τι λες γράφεται στο {transcript} — τίποτα δεν χάνεται.")
+    print("Απλές ερωτήσεις απαντιούνται ΑΜΕΣΩΣ· οι βαριές μπαίνουν σε ουρά και")
+    print(f"απαντιούνται μόλις ετοιμαστούν, εσύ συνεχίζεις να μιλάς κανονικά.{RESET}\n")
     speak("Τζαρβις Χ ονλάιν. Σας ακούω." if lang == "el" else "Jarvis X online. I am listening.", lang)
+
+    qlock = threading.Condition()
+    qitems = []
+    stop = threading.Event()
+
+    def worker():
+        while True:
+            with qlock:
+                while not qitems:
+                    if stop.is_set():
+                        return
+                    qlock.wait()
+                task = qitems.pop(0)
+            print(f"{GRAY}[jarvis-X δουλεύει: {task[:70]}]{RESET}")
+            try:
+                reply = agent_loop(cfg, task, tools, auto_yes=True)
+            except Exception as exc:  # noqa: BLE001
+                reply = f"Σφάλμα: {exc}"
+            stamp = datetime.now().strftime("%H:%M:%S")
+            print(f"{CYAN}JARVIS-X {stamp}>{RESET} {reply}\n", flush=True)
+            speak(reply, lang)
+
+    worker_t = threading.Thread(target=worker, daemon=True)
+    tmp_wav = APP_HOME / "voice-tmp.wav"
     empty_streak = 0
     while True:
         print(f"{YELLOW}🎙  ΜΙΛΑ ΕΛΕΥΘΕΡΑ...{RESET}", flush=True)
         try:
-            text = listen_utterance(vmodel)
+            spoke = record_utterance(
+                str(tmp_wav),
+                on_level=lambda lvl: sys.stderr.write(
+                    f"\r🎙 {'█' * min(30, int(lvl / 25)):<30}"))
         except OSError as exc:
             print(f"{RED}Mic error: {exc}{RESET}\nCheck: arecord -l")
             return 1
-        if not text:
+        sys.stderr.write("\r\x1b[K")
+        sys.stderr.flush()
+        if not spoke:
             empty_streak += 1
             if empty_streak == 2:
                 print(f"{GRAY}(δύο κενές ακροάσεις — αν το mic δεν σε πιάνει, δοκίμασε:")
-                print(f" arecord -d 3 test.wav && aplay test.wav  για να ακούσεις τον εαυτό σου){RESET}")
+                print(" arecord -d 3 test.wav && aplay test.wav  για να ακούσεις τον εαυτό σου){RESET}")
             continue
         empty_streak = 0
-        print(f"{GREEN}you>{RESET} {text}")
+        text, err = stt_transcribe(str(tmp_wav), cfg, vmodel)
+        if err:
+            print(f"{RED}STT error: {err}{RESET}")
+            continue
+        if not text:
+            print(f"{GRAY}(δεν κατάλαβα — ξαναπες το){RESET}")
+            continue
+        print(f"{GREEN}you>{RESET} {text}", flush=True)
+        with transcript.open("a", encoding="utf-8") as tf:
+            tf.write(f"[{datetime.now().isoformat(timespec='seconds')}] user: {text}\n")
         if text.lower().strip(" .!?") in EXIT_WORDS:
-            bye = "Αντίο. Εδώ είμαι." if lang == "el" else "Goodbye."
-            print(f"{CYAN}JARVIS-X:{RESET} {bye}")
-            speak(bye, lang)
-            return 0
-        print(f"{GRAY}[jarvis-X εργάζεται — μπορεί να τρέξει εντολές/tools]{RESET}")
-        reply = agent_loop(cfg, text, tools, auto_yes=True)
-        print(f"{CYAN}JARVIS-X:{RESET} {reply}\n")
-        speak(reply, lang)
+            print(f"{GRAY}(τέλος — περιμένω να τελειώσουν τυχόν εκκρεμείς εργασίες...){RESET}")
+            break
+        qa = quick_answer(text, cfg)
+        if qa:
+            with transcript.open("a", encoding="utf-8") as tf:
+                tf.write(f"instant: {qa}\n")
+            print(f"{CYAN}JARVIS-X:{RESET} {qa}  {GRAY}(instant){RESET}\n")
+            speak(qa, lang)
+            continue
+        with transcript.open("a", encoding="utf-8") as tf:
+            tf.write("queued: heavy task\n")
+        with qlock:
+            qitems.append(text)
+            qlock.notify()
+        if not worker_t.is_alive():
+            worker_t = threading.Thread(target=worker, daemon=True)
+            worker_t.start()
+    stop.set()
+    with qlock:
+        qlock.notify_all()
+    try:
+        worker_t.join()
+    except KeyboardInterrupt:
+        pass
+    bye = "Αντίο. Εδώ είμαι." if lang == "el" else "Goodbye."
+    print(f"{CYAN}JARVIS-X:{RESET} {bye}")
+    speak(bye, lang)
+    return 0
 
 
 # ---------------------------------------------------------------- commands

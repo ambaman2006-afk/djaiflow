@@ -70,6 +70,9 @@ def run(args, cfg, auto_yes):
             return f"ERROR: invalid package name {package!r} — search first, then install."
         if not shutil.which("apt-get"):
             return "ERROR: apt-get not found (not Debian/Kali?)."
+        if subprocess.run(["sudo", "-n", "true"]).returncode != 0:
+            return ("ERROR: sudo needs a password and I run without one.\n"
+                    "Type 'sudo -v' in your terminal first (valid for ~15 min), then ask me again.")
         proc = subprocess.run(["sudo", "apt-get", "install", "-y", "-qq", package],
                               capture_output=True, text=True, timeout=900)
         ok = proc.returncode == 0

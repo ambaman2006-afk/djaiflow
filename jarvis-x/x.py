@@ -292,10 +292,11 @@ def tool_read_file(args, cfg, auto_yes):
 
 
 def tool_write_file(args, cfg, auto_yes):
-    path = Path(str(args.get("path", ""))).expanduser()
-    content = str(args.get("content", ""))
-    if not str(path):
+    raw_path = str(args.get("path", "")).strip()
+    if not raw_path:
         return "ERROR: 'path' is required."
+    path = Path(raw_path).expanduser()
+    content = str(args.get("content", ""))
     if not confirm(f"Write {len(content)} chars to {path}?", auto_yes):
         return "User declined."
     try:
@@ -311,6 +312,9 @@ def tool_install_tool(args, cfg, auto_yes):
     pkg = str(args.get("package", "")).strip()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.+-]*", pkg):
         return f"ERROR: invalid package name {pkg!r}"
+    if subprocess.run(["sudo", "-n", "true"]).returncode != 0:
+        return ("ERROR: sudo needs a password and I run without one.\n"
+                "Type 'sudo -v' in your terminal first (valid for ~15 min), then ask me again.")
     if not confirm(f"Install '{pkg}' via apt (sudo)?", auto_yes):
         return "User declined."
     log_session(f"APT_INSTALL {pkg}")
@@ -326,7 +330,7 @@ def tool_install_tool(args, cfg, auto_yes):
 def tool_download_tool(args, cfg, auto_yes):
     repo = str(args.get("git_url", "")).strip()
     if not re.fullmatch(r"https://[a-zA-Z0-9./_.-]+", repo):
-        return f"ERROR: invalid git URL."
+        return "ERROR: invalid git URL."
     dest = Path("~/tools").expanduser() / re.sub(r"[^a-zA-Z0-9._-]", "_", repo.rstrip("/").split("/")[-1])
     if not confirm(f"git clone {repo} -> {dest}?", auto_yes):
         return "User declined."
@@ -632,10 +636,10 @@ def cmd_doctor(cfg, _args):
             ok = False
 
     print(f"{BOLD}jarvis-x doctor{RESET}")
-    check(f"python3 >= 3.9", sys.version_info >= (3, 9))
+    check("python3 >= 3.9", sys.version_info >= (3, 9))
     try:
         models = ollama_models(cfg)
-        check(f"ollama reachable", True)
+        check("ollama reachable", True)
         print(f"    {GRAY}models: {', '.join(models) or '(none)'}{RESET}")
         for label, name in (("fast model", cfg["fast_model"]), ("heavy model", cfg["heavy_model"])):
             check(f"{label} present ({name})", name in models, f"ollama pull {name}")

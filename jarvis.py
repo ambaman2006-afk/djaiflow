@@ -285,10 +285,11 @@ def tool_read_file(args, cfg, auto_yes):
 
 
 def tool_write_file(args, cfg, auto_yes):
-    path = Path(args.get("path", "")).expanduser()
-    content = str(args.get("content", ""))
-    if not str(path):
+    raw_path = str(args.get("path", "")).strip()
+    if not raw_path:
         return "ERROR: 'path' argument is required."
+    path = Path(raw_path).expanduser()
+    content = str(args.get("content", ""))
     preview = content if len(content) <= 400 else content[:400] + "..."
     if not confirm(f"Write {len(content)} chars to {path}?\n--- preview ---\n{preview}", auto_yes):
         return "User declined the file write."
@@ -549,7 +550,6 @@ def cmd_ask(cfg, args, tools):
 def cmd_chat(cfg, args, tools):
     if not auth_gate(cfg, args.assume_authorized):
         return 1
-    history = []
     print(f"{BOLD}Jarvis chat — model: {args.model or cfg['model']}{RESET}")
     print(f"{GRAY}Type your message. Commands: /tools /model <name> /exit{RESET}\n")
     while True:

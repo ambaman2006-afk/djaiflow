@@ -46,7 +46,7 @@ def run_jarvis(args, env):
 
 
 def main():
-    print(f"{BOLD if hasattr(sys.modules['__main__'], 'BOLD') else ''}Jarvis-Kali offline test suite")
+    print("Jarvis-Kali offline test suite")
     start_mock()
 
     with tempfile.TemporaryDirectory() as tmp:

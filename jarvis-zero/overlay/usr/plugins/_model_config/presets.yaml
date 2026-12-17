@@ -1,0 +1,91 @@
+# Jarvis Zero model presets - Ollama local models
+# Main brain: orcarouter 27B Uncensored / Code: qwen3-coder / Fast: qwen3:1.7b
+- name: Default
+  chat:
+    provider: ollama
+    name: "orcarouter/Qwen3.8-27B-Uncensored:latest"
+    api_base: http://host.docker.internal:11434
+    ctx_length: 32768
+    ctx_history: 0.9
+    vision: false
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: "qwen3:1.7b"
+    api_base: http://host.docker.internal:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: ollama
+    name: "nomic-embed-text"
+    api_base: http://host.docker.internal:11434
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+
+- name: Jarvis Coder
+  chat:
+    provider: ollama
+    name: "qwen3-coder:latest"
+    api_base: http://host.docker.internal:11434
+    ctx_length: 65536
+    ctx_history: 0.9
+    vision: false
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: "qwen3:1.7b"
+    api_base: http://host.docker.internal:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: ollama
+    name: "nomic-embed-text"
+    api_base: http://host.docker.internal:11434
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}
+
+- name: Jarvis Fast
+  chat:
+    provider: ollama
+    name: "qwen3:1.7b"
+    api_base: http://host.docker.internal:11434
+    ctx_length: 32768
+    ctx_history: 0.9
+    vision: false
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  utility:
+    provider: ollama
+    name: "qwen3:1.7b"
+    api_base: http://host.docker.internal:11434
+    ctx_length: 32768
+    ctx_input: 0.7
+    rl_requests: 0
+    rl_input: 0
+    rl_output: 0
+    kwargs: {}
+  embedding:
+    provider: ollama
+    name: "nomic-embed-text"
+    api_base: http://host.docker.internal:11434
+    rl_requests: 0
+    rl_input: 0
+    kwargs: {}

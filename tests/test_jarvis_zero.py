@@ -81,6 +81,7 @@ class TestJarvisZero(unittest.TestCase):
         self.assertIn("eraser-privacy", names)
         self.assertIn("metatron-pentest", names)
         self.assertIn("nuclei-scanner", names)
+        self.assertIn("garak-llm", names)
         replica = {n for n in names if n.startswith("replica-")}
         self.assertEqual(len(replica), 11, replica)
 

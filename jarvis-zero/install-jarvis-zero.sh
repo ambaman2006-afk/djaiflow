@@ -63,7 +63,7 @@ if systemctl is-active ollama >/dev/null 2>&1; then ok "Ollama service trexei"; 
 fi
 
 if command -v ollama >/dev/null 2>&1; then
-  for m in "llama3.2:3b" "orcarouter/Qwen3.8-27B-Uncensored:latest" "qwen3-coder:latest" "nomic-embed-text"; do
+  for m in "llama3.2:3b" "huihui_ai/qwen3.5-abliterated:9b" "qwen2.5-coder:7b" "nomic-embed-text"; do
     if ollama list 2>/dev/null | grep -qF "$m"; then
       ok "Model $m iparxei idi"
     else

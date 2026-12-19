@@ -3,7 +3,7 @@
 - name: Default
   chat:
     provider: ollama
-    name: "orcarouter/Qwen3.8-27B-Uncensored:latest"
+    name: "huihui_ai/qwen3.5-abliterated:9b"
     api_base: http://host.docker.internal:11434
     ctx_length: 32768
     ctx_history: 0.9
@@ -33,7 +33,7 @@
 - name: Jarvis Coder
   chat:
     provider: ollama
-    name: "qwen3-coder:latest"
+    name: "qwen2.5-coder:7b"
     api_base: http://host.docker.internal:11434
     ctx_length: 65536
     ctx_history: 0.9

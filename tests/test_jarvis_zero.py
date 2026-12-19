@@ -9,8 +9,8 @@ JZ = ROOT / "jarvis-zero"
 OVERLAY = JZ / "overlay" / "usr"
 
 EXPECTED_MODELS = {
-    "orcarouter/Qwen3.8-27B-Uncensored:latest",
-    "qwen3-coder:latest",
+    "huihui_ai/qwen3.5-abliterated:9b",
+    "qwen2.5-coder:7b",
     "llama3.2:3b",
     "nomic-embed-text",
 }

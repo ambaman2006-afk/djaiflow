@@ -79,6 +79,7 @@ class TestJarvisZero(unittest.TestCase):
         names = {p.name for p in skills.iterdir() if p.is_dir()}
         self.assertIn("geo-sleuth", names)
         self.assertIn("eraser-privacy", names)
+        self.assertIn("metatron-pentest", names)
         replica = {n for n in names if n.startswith("replica-")}
         self.assertEqual(len(replica), 11, replica)
 
